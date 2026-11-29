@@ -1,4 +1,3 @@
-
 package es.deusto.sd.ecoembes.entity;
 
 import java.time.LocalDate;
@@ -6,24 +5,55 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "asignaciones")
 public class Asignacion {
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(nullable = false)
     private LocalDate fecha;
+
+    @Column(nullable = false)
     private int totalEnvases;
 
     // Relaciones con otras entidades
+    @ManyToOne
+    @JoinColumn(name = "planta_id", nullable = false)
     private PlantaReciclaje planta;
+
+    @ManyToOne
+    @JoinColumn(name = "personal_id", nullable = false)
     private Personal personal;
+
+    @ManyToMany
+    @JoinTable(
+        name = "asignacion_contenedor",
+        joinColumns = @JoinColumn(name = "asignacion_id"),
+        inverseJoinColumns = @JoinColumn(name = "contenedor_id")
+    )
     private List<Contenedor> contenedores = new ArrayList<>();
 
-    // Constructor sin parámetros
+    // Constructor sin parámetros (obligatorio para JPA)
     public Asignacion() {
     }
 
     // Constructor con parámetros
     public Asignacion(Long id, LocalDate fecha,
-                     PlantaReciclaje planta, Personal personal) {
+                      PlantaReciclaje planta, Personal personal) {
         this.id = id;
         this.fecha = fecha;
         this.planta = planta;
@@ -125,7 +155,6 @@ public class Asignacion {
             return false;
 
         Asignacion other = (Asignacion) obj;
-        return id == other.id;
+        return Objects.equals(id, other.id);
     }
 }
-
