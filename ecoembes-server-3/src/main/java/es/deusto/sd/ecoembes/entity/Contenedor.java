@@ -6,17 +6,43 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+
+@Entity
 public class Contenedor {
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(nullable = false)
     private String direccion;
+
+    @Column(nullable = false)
     private int capacidadInicial;
 
-    // Relaciones con otras entidades
+    // Muchos contenedores pertenecen a una zona
+    @ManyToOne
+    @JoinColumn(name = "zona_id", nullable = false)
     private Zona zona;
+
+    // Un contenedor puede tener muchos estados
+    @OneToMany(
+        mappedBy = "contenedor",
+        cascade = CascadeType.ALL,
+        orphanRemoval = true
+    )
     private List<EstadoContenedor> estados = new ArrayList<>();
 
-    // Constructor sin parámetros
+    // Constructor sin parámetros (obligatorio para JPA)
     public Contenedor() {
     }
 
@@ -78,6 +104,8 @@ public class Contenedor {
                 nivel
         );
 
+        // Establecer la relación entre estado y contenedor
+        nuevoEstado.setContenedor(this);
         estados.add(nuevoEstado);
     }
 
@@ -91,9 +119,13 @@ public class Contenedor {
     public boolean equals(Object obj) {
         if (this == obj)
             return true;
+
         if (obj == null || getClass() != obj.getClass())
             return false;
+
         Contenedor other = (Contenedor) obj;
-        return Objects.equals(id, other.id);
+
+        // Dos entidades nuevas sin ID no deben considerarse iguales
+        return id != null && Objects.equals(id, other.id);
     }
 }
