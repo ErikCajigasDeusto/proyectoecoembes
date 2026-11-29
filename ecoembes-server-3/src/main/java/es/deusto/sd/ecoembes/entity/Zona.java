@@ -1,17 +1,33 @@
-
 package es.deusto.sd.ecoembes.entity;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "zonas")
 public class Zona {
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(nullable = false, unique = true)
     private String codigoPostal;
+
+    @OneToMany(mappedBy = "zona", cascade = CascadeType.ALL)
     private List<Contenedor> contenedores = new ArrayList<>();
 
-    // Constructor sin parámetros
+    // Constructor sin parámetros (obligatorio para JPA)
     public Zona() {
     }
 

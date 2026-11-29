@@ -1,44 +1,47 @@
-
 package es.deusto.sd.ecoembes.entity;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import org.apache.commons.codec.digest.DigestUtils;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
 
+@Entity
+@Table(name = "personal")
 public class Personal {
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(nullable = false)
     private String nombre;
+
+    @Column(nullable = false, unique = true)
     private String email;
+
+    @Column(nullable = false)
     private String passwordHash;
 
-    // Relación con Asignacion
+    @OneToMany(mappedBy = "personal")
     private List<Asignacion> asignaciones = new ArrayList<>();
 
-    // Constructor sin parámetros
     public Personal() {
     }
 
-    // Constructor con parámetros
-    public Personal(Long id, String nombre,
-                    String email, String password) {
+    public Personal(Long id, String nombre, String email, String passwordHash) {
         this.id = id;
         this.nombre = nombre;
         this.email = email;
-
-        // Guardamos el hash, no la contraseña original
-        this.passwordHash = DigestUtils.sha1Hex(password);
+        this.passwordHash = passwordHash;
     }
 
-    // Comprobar si la contraseña es correcta
-    public boolean comprobarPassword(String password) {
-        return passwordHash != null
-                && passwordHash.equals(DigestUtils.sha1Hex(password));
-    }
-
-    // Getters y setters
     public Long getId() {
         return id;
     }
@@ -63,9 +66,12 @@ public class Personal {
         this.email = email;
     }
 
-    // No incluimos getPasswordHash() para no exponer el hash
-    public void setPassword(String password) {
-        this.passwordHash = DigestUtils.sha1Hex(password);
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     public List<Asignacion> getAsignaciones() {
@@ -76,7 +82,10 @@ public class Personal {
         this.asignaciones = asignaciones;
     }
 
-    // hashCode y equals
+    public boolean comprobarPassword(String password) {
+        return this.passwordHash != null && this.passwordHash.equals(password);
+    }
+
     @Override
     public int hashCode() {
         return Objects.hash(id);
@@ -86,12 +95,9 @@ public class Personal {
     public boolean equals(Object obj) {
         if (this == obj)
             return true;
-        if (obj == null)
+        if (obj == null || getClass() != obj.getClass())
             return false;
-        if (getClass() != obj.getClass())
-            return false;
-
         Personal other = (Personal) obj;
-        return id == other.id;
+        return Objects.equals(id, other.id);
     }
 }
