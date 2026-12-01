@@ -4,62 +4,50 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import es.deusto.sd.ecoembes.dao.PersonalRepository;
 import es.deusto.sd.ecoembes.entity.Personal;
 
 @Service
 public class AuthService {
 
-	// Almacén en memoria del servidor (Prototipo 1)
-    private final Map<String, Personal> empleados =
-            new ConcurrentHashMap<>();
+    private final PersonalRepository personalRepository;
 
-    // Sesiones activas: token asociado al empleado
-    private final Map<Long, Personal> sesionesActivas =
-            new ConcurrentHashMap<>();
+    // Sesiones activas en memoria (StateManagement)
+    private final Map<Long, Personal> sesionesActivas = new ConcurrentHashMap<>();
 
-    // Último token generado
     private static long ultimoToken = 0;
 
-    // Constructor
-    public AuthService() {
+    public AuthService(PersonalRepository personalRepository) {
+        this.personalRepository = personalRepository;
     }
 
-    // Iniciar sesión
+    @Transactional(readOnly = true)
     public Long login(String email, String password) {
-
         if (email == null || password == null) {
-            throw new IllegalArgumentException(
-                    "Email o contraseña no válidos"
-            );
+            throw new IllegalArgumentException("Email o contraseña no válidos");
         }
 
-        Personal empleado = empleados.get(email);
+        Personal empleado = personalRepository.findByEmail(email).orElse(null);
 
-        if (empleado == null ||
-                !empleado.comprobarPassword(password)) {
-            throw new IllegalArgumentException(
-                    "Credenciales incorrectas"
-            );
+        if (empleado == null || !empleado.comprobarPassword(password)) {
+            throw new IllegalArgumentException("Credenciales incorrectas");
         }
 
-        // Generar el token y guardar la sesión
         Long token = generarToken();
         sesionesActivas.put(token, empleado);
 
         return token;
     }
 
-    // Cerrar sesión
     public void logout(Long token) {
         if (token != null) {
             sesionesActivas.remove(token);
         }
     }
 
-    // Comprobar un token y obtener su empleado
     public Personal validarToken(Long token) {
-
         if (token == null) {
             throw new SecurityException("Token no válido");
         }
@@ -67,32 +55,15 @@ public class AuthService {
         Personal empleado = sesionesActivas.get(token);
 
         if (empleado == null) {
-            throw new SecurityException(
-                    "Sesión no válida o cerrada"
-            );
+            throw new SecurityException("Sesión no válida o cerrada");
         }
 
         return empleado;
     }
 
-    // Añadir empleados de prueba
-    public void addPersonal(Personal empleado) {
-
-        if (empleado != null && empleado.getEmail() != null) {
-            empleados.putIfAbsent(
-                    empleado.getEmail(),
-                    empleado
-            );
-        }
-    }
-
-    // Generar un token numérico basado en la hora
     private static synchronized Long generarToken() {
-
         long ahora = System.currentTimeMillis();
-
         ultimoToken = Math.max(ahora, ultimoToken + 1);
-
         return ultimoToken;
     }
 }

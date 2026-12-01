@@ -1,10 +1,3 @@
-/**
- * Initially generated with ChatGPT and adapted to the Ecoembes project.
- *
- * Initializes in-memory test data for employees, recycling plants,
- * containers, container states and assignments.
- */
-
 package es.deusto.sd.ecoembes;
 
 import java.time.LocalDate;
@@ -17,17 +10,16 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import es.deusto.sd.ecoembes.dao.PersonalRepository;
+import es.deusto.sd.ecoembes.dao.PlantaReciclajeRepository;
 import es.deusto.sd.ecoembes.dto.AsignacionDTO;
 import es.deusto.sd.ecoembes.dto.ContenedorDTO;
 import es.deusto.sd.ecoembes.dto.EstadoDTO;
-import es.deusto.sd.ecoembes.entity.CapacidadPlanta;
 import es.deusto.sd.ecoembes.entity.NivelLlenado;
 import es.deusto.sd.ecoembes.entity.Personal;
 import es.deusto.sd.ecoembes.entity.PlantaReciclaje;
 import es.deusto.sd.ecoembes.service.AsignacionService;
-import es.deusto.sd.ecoembes.service.AuthService;
 import es.deusto.sd.ecoembes.service.ContenedorService;
-import es.deusto.sd.ecoembes.service.PlantaService;
 
 @Configuration
 public class DataInitializer {
@@ -37,12 +29,18 @@ public class DataInitializer {
 
     @Bean
     CommandLineRunner initData(
-            AuthService authService,
+            PersonalRepository personalRepository,
+            PlantaReciclajeRepository plantaReciclajeRepository,
             ContenedorService contenedorService,
-            PlantaService plantaService,
             AsignacionService asignacionService) {
 
         return args -> {
+
+            // Evitar duplicar datos al reiniciar con H2 persistida en disco
+            if (personalRepository.count() > 0) {
+                logger.info("La base de datos ya contiene datos iniciales. Se omite la carga.");
+                return;
+            }
 
             LocalDate hoy = LocalDate.now();
             LocalDateTime ahora = LocalDateTime.now();
@@ -51,111 +49,65 @@ public class DataInitializer {
             // 1. PERSONAL
             // --------------------------------------------------
 
-            Personal ana = new Personal(
-                    1L,"Ana García","ana@ecoembes.com","Ana1234!"
-            );
+            Personal ana = personalRepository.save(new Personal(
+                    null, "Ana García", "ana@ecoembes.com", "Ana1234!"
+            ));
 
-            Personal ofelia = new Personal(
-                    2L,"Ofelia Tonelaje",
-                    "a","1"
-            );
+            Personal ofelia = personalRepository.save(new Personal(
+                    null, "Ofelia Tonelaje", "a", "1"
+            ));
 
-            Personal marta = new Personal(
-                    3L,"Marta Ruiz", "marta@ecoembes.com","Marta1234!"
-            );
+            personalRepository.save(new Personal(
+                    null, "Marta Ruiz", "marta@ecoembes.com", "Marta1234!"
+            ));
 
-            authService.addPersonal(ana);
-            authService.addPersonal(ofelia);
-            authService.addPersonal(marta);
-
-            logger.info("Personal de prueba inicializado.");
+            logger.info("Personal de prueba inicializado en BD.");
 
             // --------------------------------------------------
-            // 2. PLANTAS DE RECICLAJE Y CAPACIDADES
+            // 2. PLANTAS DE RECICLAJE
             // --------------------------------------------------
 
-            PlantaReciclaje plantaBilbao = new PlantaReciclaje(1L,"Polígono Industrial Asua, Bilbao",
-            		"48950","Planta de Reciclaje de Bilbao"
-            );
+            PlantaReciclaje plantaBilbao = plantaReciclajeRepository.save(new PlantaReciclaje(
+                    null,
+                    "Planta de Reciclaje de Bilbao",
+                    "Polígono Industrial Asua, Bilbao",
+                    "48950"
+            ));
 
-            PlantaReciclaje plantaVitoria = new PlantaReciclaje(
-                    2L,"Polígono Industrial Jundiz, Vitoria-Gasteiz",
-                    "01015","Planta de Reciclaje de Vitoria"
-            );
+            PlantaReciclaje plantaVitoria = plantaReciclajeRepository.save(new PlantaReciclaje(
+                    null,
+                    "Planta de Reciclaje de Vitoria",
+                    "Polígono Industrial Jundiz, Vitoria-Gasteiz",
+                    "01015"
+            ));
 
-            // Capacidades de la planta de Bilbao
-            plantaBilbao.getCapacidades().add(
-                    new CapacidadPlanta(hoy, 125.0)
-            );
-
-            plantaBilbao.getCapacidades().add(
-                    new CapacidadPlanta(hoy.plusDays(1), 110.0)
-            );
-
-            // Capacidades de la planta de Vitoria
-            plantaVitoria.getCapacidades().add(
-                    new CapacidadPlanta(hoy, 90.0)
-            );
-
-            plantaVitoria.getCapacidades().add(
-                    new CapacidadPlanta(hoy.plusDays(1), 85.0)
-            );
-
-            plantaService.addPlanta(plantaBilbao);
-            plantaService.addPlanta(plantaVitoria);
-
-            logger.info("Plantas y capacidades inicializadas.");
-
-            // Registramos las plantas y el personal
-            // en el servicio de asignaciones.
-
-            asignacionService.addPlanta(plantaBilbao);
-            asignacionService.addPlanta(plantaVitoria);
-
-            asignacionService.addPersonal(ana);
-            asignacionService.addPersonal(ofelia);
-            asignacionService.addPersonal(marta);
+            logger.info("Plantas de reciclaje inicializadas en BD.");
 
             // --------------------------------------------------
             // 3. CONTENEDORES
             // --------------------------------------------------
 
             var contenedor1 = contenedorService.crearContenedor(
-                    new ContenedorDTO(
-                            null,"Calle Gran Vía 10","48001",100
-                    )
+                    new ContenedorDTO(null, "Calle Gran Vía 10", "48001", 100)
             );
 
             var contenedor2 = contenedorService.crearContenedor(
-                    new ContenedorDTO(null,"Calle Diputación 15","48001",120
-                    )
+                    new ContenedorDTO(null, "Calle Diputación 15", "48001", 120)
             );
 
             var contenedor3 = contenedorService.crearContenedor(
-                    new ContenedorDTO(null,"Calle Ercilla 20","48009",150
-                    )
+                    new ContenedorDTO(null, "Calle Ercilla 20", "48009", 150)
             );
 
             var contenedor4 = contenedorService.crearContenedor(
-                    new ContenedorDTO(null,"Calle Dato 8","01001",100
-                    )
+                    new ContenedorDTO(null, "Calle Dato 8", "01001", 100)
             );
 
             var contenedor5 = contenedorService.crearContenedor(
-                    new ContenedorDTO(null,"Avenida Gasteiz 25","01005",130
-                    )
+                    new ContenedorDTO(null, "Avenida Gasteiz 25", "01005", 130)
             );
 
-            logger.info("Contenedores inicializados.");
-
-            // Registramos los contenedores en el servicio
-            // de asignaciones.
-
-            asignacionService.addContenedor(contenedor1);
-            asignacionService.addContenedor(contenedor2);
-            asignacionService.addContenedor(contenedor3);
-            asignacionService.addContenedor(contenedor4);
-            asignacionService.addContenedor(contenedor5);
+            logger.info("Contenedores inicializados en BD.");
 
             // --------------------------------------------------
             // 4. ESTADOS DE LOS CONTENEDORES
@@ -164,94 +116,70 @@ public class DataInitializer {
             // Contenedor 1
             contenedorService.actualizarEstado(
                     contenedor1.getId(),
-                    new EstadoDTO(ahora,
-                            35,NivelLlenado.VERDE
-                    )
+                    new EstadoDTO(ahora, 35, NivelLlenado.VERDE)
             );
-
             contenedorService.actualizarEstado(
                     contenedor1.getId(),
-                    new EstadoDTO(
-                            ahora.plusDays(5),55,NivelLlenado.NARANJA
-                    )
+                    new EstadoDTO(ahora.plusDays(5), 55, NivelLlenado.NARANJA)
             );
-            
             contenedorService.actualizarEstado(
                     contenedor1.getId(),
-                    new EstadoDTO(
-                            ahora.minusDays(2),55,NivelLlenado.NARANJA
-                    )
+                    new EstadoDTO(ahora.minusDays(2), 55, NivelLlenado.NARANJA)
             );
 
             // Contenedor 2
             contenedorService.actualizarEstado(
                     contenedor2.getId(),
-                    new EstadoDTO(
-                            ahora.minusDays(1),40,NivelLlenado.VERDE
-                    )
+                    new EstadoDTO(ahora.minusDays(1), 40, NivelLlenado.VERDE)
             );
-
             contenedorService.actualizarEstado(
                     contenedor2.getId(),
-                    new EstadoDTO(
-                            ahora,95,NivelLlenado.ROJO
-                    )
+                    new EstadoDTO(ahora, 95, NivelLlenado.ROJO)
             );
 
             // Contenedor 3
             contenedorService.actualizarEstado(
                     contenedor3.getId(),
-                    new EstadoDTO(
-                            ahora,70,NivelLlenado.NARANJA
-                    )
+                    new EstadoDTO(ahora, 70, NivelLlenado.NARANJA)
             );
 
             // Contenedor 4
             contenedorService.actualizarEstado(
                     contenedor4.getId(),
-                    new EstadoDTO(ahora,
-                            20,NivelLlenado.VERDE
-                    )
+                    new EstadoDTO(ahora, 20, NivelLlenado.VERDE)
             );
 
             // Contenedor 5
             contenedorService.actualizarEstado(
                     contenedor5.getId(),
-                    new EstadoDTO(
-                            ahora,115,NivelLlenado.NARANJA
-                    )
+                    new EstadoDTO(ahora, 115, NivelLlenado.NARANJA)
             );
 
-            logger.info("Estados de contenedores inicializados.");
+            logger.info("Estados de contenedores inicializados en BD.");
 
             // --------------------------------------------------
             // 5. ASIGNACIONES
             // --------------------------------------------------
 
-            // Asignación de contenedores a la planta de Bilbao
-
             AsignacionDTO asignacionBilbao = new AsignacionDTO(
                     null,
                     plantaBilbao.getId(),
-                    Arrays.asList(contenedor1.getId(),contenedor2.getId(),
-                            contenedor3.getId()
-                    ),
-                    hoy,0,ana.getId()
+                    Arrays.asList(contenedor1.getId(), contenedor2.getId(), contenedor3.getId()),
+                    hoy, 0, ana.getId()
             );
 
             asignacionService.crearAsignacion(asignacionBilbao);
 
-            // Asignación de contenedores a la planta de Vitoria
             AsignacionDTO asignacionVitoria = new AsignacionDTO(
                     null,
                     plantaVitoria.getId(),
-                    Arrays.asList(contenedor4.getId(),contenedor5.getId()
-                    ),hoy,0,ofelia.getId()
+                    Arrays.asList(contenedor4.getId(), contenedor5.getId()),
+                    hoy, 0, ofelia.getId()
             );
 
             asignacionService.crearAsignacion(asignacionVitoria);
 
-            logger.info("Asignaciones inicializadas.");
+            logger.info("Asignaciones inicializadas en BD.");
             logger.info("Datos de prueba de Ecoembes cargados correctamente.");
         };
     }
