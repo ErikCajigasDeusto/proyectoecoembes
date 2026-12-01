@@ -4,48 +4,89 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import es.deusto.sd.ecoembes.client.EcoembesClient;
+import es.deusto.sd.ecoembes.dao.AsignacionRepository;
+import es.deusto.sd.ecoembes.dao.ContenedorRepository;
+import es.deusto.sd.ecoembes.dao.PersonalRepository;
+import es.deusto.sd.ecoembes.dao.PlantaReciclajeRepository;
 import es.deusto.sd.ecoembes.dto.AsignacionDTO;
+import es.deusto.sd.ecoembes.entity.Asignacion;
 import es.deusto.sd.ecoembes.entity.Contenedor;
 import es.deusto.sd.ecoembes.entity.Personal;
 import es.deusto.sd.ecoembes.entity.PlantaReciclaje;
+import es.deusto.sd.ecoembes.gateway.IGatewayPlantaReciclaje;
+import es.deusto.sd.ecoembes.gateway.PlantaGatewayFactory;
 
 class AsignacionServiceTest {
 
     private static final LocalDate FECHA = LocalDate.of(2026, 3, 15);
 
+    private AsignacionRepository asignacionRepository;
+    private PlantaReciclajeRepository plantaRepository;
+    private ContenedorRepository contenedorRepository;
+    private PersonalRepository personalRepository;
+    private PlantaGatewayFactory plantaGatewayFactory;
+    private IGatewayPlantaReciclaje gateway;
     private AsignacionService service;
-    private EcoembesClient contSocketClient;
 
     @BeforeEach
-    void setUp() throws IOException {
-        // Cliente de sockets simulado: por defecto ContSocket acepta las notificaciones
-        contSocketClient = mock(EcoembesClient.class);
-        when(contSocketClient.notificar(any(LocalDate.class), anyInt(), anyInt())).thenReturn(true);
+    void setUp() {
+        asignacionRepository = mock(AsignacionRepository.class);
+        plantaRepository = mock(PlantaReciclajeRepository.class);
+        contenedorRepository = mock(ContenedorRepository.class);
+        personalRepository = mock(PersonalRepository.class);
+        plantaGatewayFactory = mock(PlantaGatewayFactory.class);
+        gateway = mock(IGatewayPlantaReciclaje.class);
 
-        service = new AsignacionService(Optional.of(contSocketClient));
+        when(plantaGatewayFactory.crearGateway(any(PlantaReciclaje.class))).thenReturn(gateway);
 
-        service.addPlanta(crearPlanta(1L));
-        service.addPersonal(crearPersonal(1L));
-        service.addContenedor(crearContenedor(1L));
-        service.addContenedor(crearContenedor(2L));
-        service.addContenedor(crearContenedor(3L));
+        Map<Long, Asignacion> bdAsignaciones = new HashMap<>();
+        AtomicLong seqAsignacion = new AtomicLong(1L);
+
+        when(asignacionRepository.save(any(Asignacion.class))).thenAnswer(inv -> {
+            Asignacion a = inv.getArgument(0);
+            if (a.getId() == null) a.setId(seqAsignacion.getAndIncrement());
+            bdAsignaciones.put(a.getId(), a);
+            return a;
+        });
+        when(asignacionRepository.findById(any())).thenAnswer(inv ->
+                Optional.ofNullable(bdAsignaciones.get(inv.getArgument(0))));
+        when(asignacionRepository.findByPlantaIdAndFechaBetween(any(), any(), any())).thenAnswer(inv -> {
+            Long idPlanta = inv.getArgument(0);
+            LocalDate ini = inv.getArgument(1);
+            LocalDate fin = inv.getArgument(2);
+            return bdAsignaciones.values().stream()
+                    .filter(a -> a.getPlanta().getId().equals(idPlanta)
+                            && !a.getFecha().isBefore(ini)
+                            && !a.getFecha().isAfter(fin))
+                    .toList();
+        });
+
+        when(plantaRepository.findById(1L)).thenReturn(Optional.of(crearPlanta(1L)));
+        when(personalRepository.findById(1L)).thenReturn(Optional.of(crearPersonal(1L)));
+        when(contenedorRepository.findById(1L)).thenReturn(Optional.of(crearContenedor(1L)));
+        when(contenedorRepository.findById(2L)).thenReturn(Optional.of(crearContenedor(2L)));
+        when(contenedorRepository.findById(3L)).thenReturn(Optional.of(crearContenedor(3L)));
+
+        service = new AsignacionService(
+                asignacionRepository, plantaRepository, contenedorRepository,
+                personalRepository, plantaGatewayFactory);
     }
-
-    // ---------- Métodos auxiliares ----------
 
     private PlantaReciclaje crearPlanta(Long id) {
         PlantaReciclaje planta = mock(PlantaReciclaje.class);
@@ -62,27 +103,21 @@ class AsignacionServiceTest {
     private Contenedor crearContenedor(Long id) {
         Contenedor contenedor = mock(Contenedor.class);
         when(contenedor.getId()).thenReturn(id);
+        when(contenedor.getEstados()).thenReturn(List.of());
         return contenedor;
     }
 
-    /** Orden del constructor: id, idPlanta, idsContenedores, fecha, totalEnvases, idPersonal. */
     private AsignacionDTO crearDTO(Long idPlanta, Long idPersonal, List<Long> ids, LocalDate fecha) {
         return new AsignacionDTO(null, idPlanta, ids, fecha, 0, idPersonal);
     }
 
-    /** Crea una asignación válida y espera 2 ms: el id se genera con currentTimeMillis(). */
-    private AsignacionDTO crearAsignacion(Long idPlanta, LocalDate fecha) throws InterruptedException {
-        AsignacionDTO resultado = service.crearAsignacion(crearDTO(idPlanta, 1L, Arrays.asList(1L), fecha));
-        Thread.sleep(2);
-        return resultado;
+    private AsignacionDTO crearAsignacion(Long idPlanta, LocalDate fecha) {
+        return service.crearAsignacion(crearDTO(idPlanta, 1L, Arrays.asList(1L), fecha));
     }
-
-    // ---------- crear: caso correcto ----------
 
     @Test
     void crear_datosValidos_devuelveDTOConLosDatosEsperados() {
         AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(1L, 2L), FECHA);
-
         AsignacionDTO resultado = service.crearAsignacion(dto);
 
         assertNotNull(resultado);
@@ -95,267 +130,98 @@ class AsignacionServiceTest {
 
     @Test
     void crear_mantieneElOrdenDeLosContenedores() {
-        AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(3L, 1L, 2L), FECHA);
-
-        AsignacionDTO resultado = service.crearAsignacion(dto);
-
+        AsignacionDTO resultado = service.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(3L, 1L, 2L), FECHA));
         assertEquals(Arrays.asList(3L, 1L, 2L), resultado.getIdsContenedores());
     }
 
     @Test
     void crear_laAsignacionQuedaGuardadaYSePuedeConsultar() {
         AsignacionDTO creada = service.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(1L), FECHA));
-
         AsignacionDTO consultada = service.consultar(creada.getId());
 
         assertEquals(creada.getId(), consultada.getId());
         assertEquals(creada.getIdPlanta(), consultada.getIdPlanta());
     }
 
-    // ---------- crear: integración con ContSocket ----------
-
     @Test
-    void crear_notificaAContSocketConFechaYNumeroDeContenedores() throws IOException {
+    void crear_notificaAlGatewayConFechaYNumeroDeContenedores() {
         service.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(1L, 2L), FECHA));
-
-        verify(contSocketClient).notificar(eq(FECHA), eq(2), anyInt());
+        verify(gateway).notificarAsignacion(eq(FECHA), eq(2), anyInt());
     }
 
     @Test
-    void crear_contSocketRechazaLaNotificacion_lanzaExcepcionYNoGuarda() throws IOException {
-        when(contSocketClient.notificar(any(LocalDate.class), anyInt(), anyInt())).thenReturn(false);
+    void crear_gatewayRechazaLaNotificacion_lanzaExcepcionYNoGuarda() {
+        doThrow(new IllegalArgumentException("Capacidad insuficiente"))
+                .when(gateway).notificarAsignacion(any(LocalDate.class), anyInt(), anyInt());
+
         AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(1L), FECHA);
 
         assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(dto));
-
         assertTrue(service.consultarAsignaciones(1L, FECHA.minusYears(1), FECHA.plusYears(1)).isEmpty());
     }
 
     @Test
-    void crear_contSocketNoDisponible_lanzaIllegalStateYNoGuarda() throws IOException {
-        when(contSocketClient.notificar(any(LocalDate.class), anyInt(), anyInt()))
-                .thenThrow(new IOException("Connection refused"));
+    void crear_gatewayNoDisponible_lanzaIllegalStateYNoGuarda() {
+        doThrow(new IllegalStateException("Error de conexión"))
+                .when(gateway).notificarAsignacion(any(LocalDate.class), anyInt(), anyInt());
+
         AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(1L), FECHA);
 
         assertThrows(IllegalStateException.class, () -> service.crearAsignacion(dto));
-
         assertTrue(service.consultarAsignaciones(1L, FECHA.minusYears(1), FECHA.plusYears(1)).isEmpty());
     }
-
-    // ---------- crear: validaciones ----------
 
     @Test
     void crear_dtoNulo_lanzaExcepcion() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.crearAsignacion(null));
-
         assertEquals("Datos de asignación incompletos", ex.getMessage());
     }
 
     @Test
-    void crear_sinIdPlanta_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(null, 1L, Arrays.asList(1L), FECHA);
-
-        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(dto));
-    }
-
-    @Test
-    void crear_sinIdPersonal_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(1L, null, Arrays.asList(1L), FECHA);
-
-        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(dto));
-    }
-
-    @Test
-    void crear_sinFecha_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(1L), null);
-
-        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(dto));
-    }
-
-    @Test
-    void crear_listaDeContenedoresNula_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(1L, 1L, null, FECHA);
-
-        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(dto));
-    }
-
-    @Test
-    void crear_listaDeContenedoresVacia_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(), FECHA);
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.crearAsignacion(dto));
-
-        assertEquals("Datos de asignación incompletos", ex.getMessage());
+    void crear_datosIncompletos_lanzaExcepcion() {
+        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(crearDTO(null, 1L, Arrays.asList(1L), FECHA)));
+        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(crearDTO(1L, null, Arrays.asList(1L), FECHA)));
+        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(1L), null)));
+        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(crearDTO(1L, 1L, null, FECHA)));
+        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(), FECHA)));
     }
 
     @Test
     void crear_plantaInexistente_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(99L, 1L, Arrays.asList(1L), FECHA);
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.crearAsignacion(dto));
-
-        assertEquals("Planta o empleado no encontrado", ex.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.crearAsignacion(crearDTO(99L, 1L, Arrays.asList(1L), FECHA)));
     }
 
     @Test
     void crear_empleadoInexistente_lanzaExcepcion() {
-        AsignacionDTO dto = crearDTO(1L, 99L, Arrays.asList(1L), FECHA);
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.crearAsignacion(dto));
-
-        assertEquals("Planta o empleado no encontrado", ex.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.crearAsignacion(crearDTO(1L, 99L, Arrays.asList(1L), FECHA)));
     }
 
     @Test
     void crear_contenedorInexistente_lanzaExcepcionConElId() {
-        AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(1L, 99L), FECHA);
-
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.crearAsignacion(dto));
-
+                () -> service.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(1L, 99L), FECHA)));
         assertEquals("Contenedor no encontrado: 99", ex.getMessage());
     }
-
-    @Test
-    void crear_siFalla_noGuardaNingunaAsignacion() {
-        AsignacionDTO dto = crearDTO(1L, 1L, Arrays.asList(1L, 99L), FECHA);
-
-        assertThrows(IllegalArgumentException.class, () -> service.crearAsignacion(dto));
-
-        assertTrue(service.consultarAsignaciones(1L, FECHA.minusYears(1), FECHA.plusYears(1)).isEmpty());
-    }
-
-    // ---------- consultarCapacidad ----------
-
-    @Test
-    void consultarCapacidad_fechaConRegistro_devuelveToneladas() throws IOException {
-        when(contSocketClient.getCapacidad(FECHA)).thenReturn(Optional.of(25.0));
-
-        assertEquals(25.0, service.consultarCapacidad(FECHA));
-    }
-
-    @Test
-    void consultarCapacidad_fechaSinRegistro_lanzaExcepcion() throws IOException {
-        when(contSocketClient.getCapacidad(FECHA)).thenReturn(Optional.empty());
-
-        assertThrows(IllegalArgumentException.class, () -> service.consultarCapacidad(FECHA));
-    }
-
-    @Test
-    void consultarCapacidad_contSocketNoDisponible_lanzaIllegalState() throws IOException {
-        when(contSocketClient.getCapacidad(FECHA)).thenThrow(new IOException("Connection refused"));
-
-        assertThrows(IllegalStateException.class, () -> service.consultarCapacidad(FECHA));
-    }
-
-    // ---------- consultar ----------
 
     @Test
     void consultar_idInexistente_lanzaExcepcion() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.consultar(12345L));
-
         assertEquals("Asignación no encontrada", ex.getMessage());
     }
 
-    // ---------- consultarAsignaciones ----------
-
     @Test
-    void consultarAsignaciones_sinAsignaciones_devuelveListaVacia() {
-        List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA.minusDays(1), FECHA.plusDays(1));
-
-        assertNotNull(resultado);
-        assertTrue(resultado.isEmpty());
-    }
-
-    @Test
-    void consultarAsignaciones_dentroDelRango_laIncluye() throws InterruptedException {
-        crearAsignacion(1L, FECHA);
-
-        List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA.minusDays(1), FECHA.plusDays(1));
-
-        assertEquals(1, resultado.size());
-    }
-
-    @Test
-    void consultarAsignaciones_fechasLimiteSonInclusivas() throws InterruptedException {
-        crearAsignacion(1L, FECHA);
-
-        // inicio y fin coinciden con la fecha de la asignación
-        List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA, FECHA);
-
-        assertEquals(1, resultado.size());
-    }
-
-    @Test
-    void consultarAsignaciones_anteriorAlInicio_laExcluye() throws InterruptedException {
-        crearAsignacion(1L, FECHA);
-
-        List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA.plusDays(1), FECHA.plusDays(10));
-
-        assertTrue(resultado.isEmpty());
-    }
-
-    @Test
-    void consultarAsignaciones_posteriorAlFin_laExcluye() throws InterruptedException {
-        crearAsignacion(1L, FECHA);
-
-        List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA.minusDays(10), FECHA.minusDays(1));
-
-        assertTrue(resultado.isEmpty());
-    }
-
-    @Test
-    void consultarAsignaciones_filtraPorPlanta() throws InterruptedException {
-        service.addPlanta(crearPlanta(2L));
-        crearAsignacion(1L, FECHA);
-        crearAsignacion(2L, FECHA);
-
-        List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA.minusDays(1), FECHA.plusDays(1));
-
-        assertEquals(1, resultado.size());
-        assertEquals(1L, resultado.get(0).getIdPlanta());
-    }
-
-    @Test
-    void consultarAsignaciones_variasEnElRango_devuelveTodas() throws InterruptedException {
+    void consultarAsignaciones_filtraPorRangoYPlanta() {
+        when(plantaRepository.findById(2L)).thenReturn(Optional.of(crearPlanta(2L)));
         crearAsignacion(1L, FECHA);
         crearAsignacion(1L, FECHA.plusDays(3));
-        crearAsignacion(1L, FECHA.plusDays(30)); // fuera del rango
+        crearAsignacion(1L, FECHA.plusDays(30));
+        crearAsignacion(2L, FECHA);
 
         List<AsignacionDTO> resultado = service.consultarAsignaciones(1L, FECHA, FECHA.plusDays(7));
-
         assertEquals(2, resultado.size());
-    }
-    
-    // ---------- ContSocket desactivado ----------
-    private AsignacionService crearServicioSinContSocket() {
-        AsignacionService s = new AsignacionService(Optional.empty());
-        s.addPlanta(crearPlanta(1L));
-        s.addPersonal(crearPersonal(1L));
-        s.addContenedor(crearContenedor(1L));
-        return s;
-    }
-
-    @Test
-    void crear_contSocketDesactivado_creaLaAsignacionSinNotificar() {
-        AsignacionService sinSocket = crearServicioSinContSocket();
-
-        AsignacionDTO resultado = sinSocket.crearAsignacion(crearDTO(1L, 1L, Arrays.asList(1L), FECHA));
-
-        assertNotNull(resultado);
-        assertNotNull(resultado.getId());
-        assertEquals(FECHA, resultado.getFecha());
-    }
-
-    @Test
-    void consultarCapacidad_contSocketDesactivado_lanzaIllegalState() {
-        AsignacionService sinSocket = crearServicioSinContSocket();
-
-        assertThrows(IllegalStateException.class, () -> sinSocket.consultarCapacidad(FECHA));
     }
 }

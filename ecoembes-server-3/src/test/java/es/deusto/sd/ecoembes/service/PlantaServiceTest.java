@@ -5,146 +5,44 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import es.deusto.sd.ecoembes.dao.PlantaReciclajeRepository;
 import es.deusto.sd.ecoembes.dto.CapacidadDTO;
-import es.deusto.sd.ecoembes.entity.CapacidadPlanta;
 import es.deusto.sd.ecoembes.entity.PlantaReciclaje;
+import es.deusto.sd.ecoembes.gateway.IGatewayPlantaReciclaje;
+import es.deusto.sd.ecoembes.gateway.PlantaGatewayFactory;
 
 class PlantaServiceTest {
 
     private static final LocalDate FECHA = LocalDate.of(2026, 3, 15);
 
+    private PlantaReciclajeRepository plantaReciclajeRepository;
+    private PlantaGatewayFactory plantaGatewayFactory;
     private PlantaService service;
 
     @BeforeEach
     void setUp() {
-        service = new PlantaService();
+        plantaReciclajeRepository = mock(PlantaReciclajeRepository.class);
+        plantaGatewayFactory = mock(PlantaGatewayFactory.class);
+        service = new PlantaService(plantaReciclajeRepository, plantaGatewayFactory);
     }
-
-    // ---------- Métodos auxiliares ----------
-
-    private CapacidadPlanta crearCapacidad(LocalDate fecha, double toneladas) {
-        CapacidadPlanta capacidad = mock(CapacidadPlanta.class);
-        when(capacidad.getFecha()).thenReturn(fecha);
-        when(capacidad.getToneladasDisponibles()).thenReturn(toneladas);
-        return capacidad;
-    }
-
-    private PlantaReciclaje crearPlanta(Long id, CapacidadPlanta... capacidades) {
-        PlantaReciclaje planta = mock(PlantaReciclaje.class);
-        when(planta.getId()).thenReturn(id);
-        when(planta.getCapacidades()).thenReturn(new ArrayList<>(Arrays.asList(capacidades)));
-        return planta;
-    }
-
-    // ---------- consultarCapacidades ----------
-
-    @Test
-    void consultarCapacidades_fechaNula_lanzaExcepcion() {
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.consultarCapacidades(null));
-
-        assertEquals("La fecha no puede ser nula", ex.getMessage());
-    }
-
-    @Test
-    void consultarCapacidades_sinPlantas_devuelveListaVacia() {
-        List<CapacidadPlanta> resultado = service.consultarCapacidades(FECHA);
-
-        assertNotNull(resultado);
-        assertTrue(resultado.isEmpty());
-    }
-
-    @Test
-    void consultarCapacidades_plantaSinCapacidades_devuelveListaVacia() {
-        service.addPlanta(crearPlanta(1L));
-
-        assertTrue(service.consultarCapacidades(FECHA).isEmpty());
-    }
-
-    @Test
-    void consultarCapacidades_devuelveSoloLasDeLaFechaIndicada() {
-        CapacidadPlanta hoy = crearCapacidad(FECHA, 100.0);
-        CapacidadPlanta ayer = crearCapacidad(FECHA.minusDays(1), 50.0);
-        CapacidadPlanta manana = crearCapacidad(FECHA.plusDays(1), 70.0);
-        service.addPlanta(crearPlanta(1L, hoy, ayer, manana));
-
-        List<CapacidadPlanta> resultado = service.consultarCapacidades(FECHA);
-
-        assertEquals(1, resultado.size());
-        assertSame(hoy, resultado.get(0));
-    }
-
-    @Test
-    void consultarCapacidades_ningunaCoincideConLaFecha_devuelveListaVacia() {
-        service.addPlanta(crearPlanta(1L, crearCapacidad(FECHA.minusDays(1), 50.0)));
-
-        assertTrue(service.consultarCapacidades(FECHA).isEmpty());
-    }
-
-    @Test
-    void consultarCapacidades_capacidadConFechaNula_seIgnora() {
-        service.addPlanta(crearPlanta(1L, crearCapacidad(null, 50.0)));
-
-        assertDoesNotThrow(() -> service.consultarCapacidades(FECHA));
-        assertTrue(service.consultarCapacidades(FECHA).isEmpty());
-    }
-
-    @Test
-    void consultarCapacidades_variasPlantas_agrupaLasCapacidadesDeTodas() {
-        CapacidadPlanta c1 = crearCapacidad(FECHA, 100.0);
-        CapacidadPlanta c2 = crearCapacidad(FECHA, 200.0);
-        CapacidadPlanta otraFecha = crearCapacidad(FECHA.plusDays(5), 300.0);
-        service.addPlanta(crearPlanta(1L, c1, otraFecha));
-        service.addPlanta(crearPlanta(2L, c2));
-
-        List<CapacidadPlanta> resultado = service.consultarCapacidades(FECHA);
-
-        assertEquals(2, resultado.size());
-        assertTrue(resultado.contains(c1));
-        assertTrue(resultado.contains(c2));
-    }
-
-    // ---------- addPlanta ----------
-
-    @Test
-    void addPlanta_nula_seIgnora() {
-        assertDoesNotThrow(() -> service.addPlanta(null));
-
-        assertTrue(service.consultarCapacidades(FECHA).isEmpty());
-    }
-
-    @Test
-    void addPlanta_mismoId_noSobrescribeLaPrimera() {
-        CapacidadPlanta primera = crearCapacidad(FECHA, 100.0);
-        CapacidadPlanta segunda = crearCapacidad(FECHA, 999.0);
-        service.addPlanta(crearPlanta(1L, primera));
-        service.addPlanta(crearPlanta(1L, segunda)); // putIfAbsent: se ignora
-
-        List<CapacidadPlanta> resultado = service.consultarCapacidades(FECHA);
-
-        assertEquals(1, resultado.size());
-        assertSame(primera, resultado.get(0));
-    }
-
-    // ---------- consultarCapacidadesDTO ----------
 
     @Test
     void consultarCapacidadesDTO_fechaNula_lanzaExcepcion() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.consultarCapacidadesDTO(null));
-
         assertEquals("La fecha no puede ser nula", ex.getMessage());
     }
 
     @Test
     void consultarCapacidadesDTO_sinPlantas_devuelveListaVacia() {
+        when(plantaReciclajeRepository.findAll()).thenReturn(List.of());
+
         List<CapacidadDTO> resultado = service.consultarCapacidadesDTO(FECHA);
 
         assertNotNull(resultado);
@@ -152,46 +50,54 @@ class PlantaServiceTest {
     }
 
     @Test
-    void consultarCapacidadesDTO_convierteLosDatosCorrectamente() {
-        service.addPlanta(crearPlanta(7L, crearCapacidad(FECHA, 123.5)));
+    void consultarCapacidadesDTO_variasPlantas_consultaSusGatewaysYDevuelveDTOs() {
+        PlantaReciclaje p1 = new PlantaReciclaje(1L, "PlasSB", "Dir 1", "48001");
+        PlantaReciclaje p2 = new PlantaReciclaje(2L, "ContSocket", "Dir 2", "01001");
 
-        List<CapacidadDTO> resultado = service.consultarCapacidadesDTO(FECHA);
+        IGatewayPlantaReciclaje gw1 = mock(IGatewayPlantaReciclaje.class);
+        IGatewayPlantaReciclaje gw2 = mock(IGatewayPlantaReciclaje.class);
 
-        assertEquals(1, resultado.size());
-        CapacidadDTO dto = resultado.get(0);
-        assertEquals(7L, dto.getIdPlanta());
-        assertEquals(FECHA, dto.getFecha());
-        assertEquals(123.5, dto.getToneladasDisponibles(), 0.001);
-    }
-
-    @Test
-    void consultarCapacidadesDTO_filtraPorFecha() {
-        service.addPlanta(crearPlanta(1L,
-                crearCapacidad(FECHA, 100.0),
-                crearCapacidad(FECHA.minusDays(1), 50.0)));
-
-        List<CapacidadDTO> resultado = service.consultarCapacidadesDTO(FECHA);
-
-        assertEquals(1, resultado.size());
-        assertEquals(100.0, resultado.get(0).getToneladasDisponibles(), 0.001);
-    }
-
-    @Test
-    void consultarCapacidadesDTO_variasPlantas_incluyeElIdDeCadaPlanta() {
-        service.addPlanta(crearPlanta(1L, crearCapacidad(FECHA, 100.0)));
-        service.addPlanta(crearPlanta(2L, crearCapacidad(FECHA, 200.0)));
+        when(plantaReciclajeRepository.findAll()).thenReturn(List.of(p1, p2));
+        when(plantaGatewayFactory.crearGateway(p1)).thenReturn(gw1);
+        when(plantaGatewayFactory.crearGateway(p2)).thenReturn(gw2);
+        when(gw1.consultarCapacidad(FECHA)).thenReturn(Optional.of(125.0));
+        when(gw2.consultarCapacidad(FECHA)).thenReturn(Optional.of(90.0));
 
         List<CapacidadDTO> resultado = service.consultarCapacidadesDTO(FECHA);
 
         assertEquals(2, resultado.size());
-        assertTrue(resultado.stream().anyMatch(d -> d.getIdPlanta().equals(1L)));
-        assertTrue(resultado.stream().anyMatch(d -> d.getIdPlanta().equals(2L)));
+        assertTrue(resultado.stream().anyMatch(d -> d.getIdPlanta().equals(1L) && d.getToneladasDisponibles() == 125.0));
+        assertTrue(resultado.stream().anyMatch(d -> d.getIdPlanta().equals(2L) && d.getToneladasDisponibles() == 90.0));
     }
 
     @Test
-    void consultarCapacidadesDTO_capacidadConFechaNula_seIgnora() {
-        service.addPlanta(crearPlanta(1L, crearCapacidad(null, 50.0)));
+    void consultarCapacidadesDTO_plantaSinCapacidadParaEsaFecha_seOmite() {
+        PlantaReciclaje p1 = new PlantaReciclaje(1L, "PlasSB", "Dir 1", "48001");
+        IGatewayPlantaReciclaje gw1 = mock(IGatewayPlantaReciclaje.class);
 
-        assertTrue(service.consultarCapacidadesDTO(FECHA).isEmpty());
+        when(plantaReciclajeRepository.findAll()).thenReturn(List.of(p1));
+        when(plantaGatewayFactory.crearGateway(p1)).thenReturn(gw1);
+        when(gw1.consultarCapacidad(FECHA)).thenReturn(Optional.empty());
+
+        List<CapacidadDTO> resultado = service.consultarCapacidadesDTO(FECHA);
+
+        assertTrue(resultado.isEmpty());
+    }
+
+    @Test
+    void buscarIdPorNombre_existente_devuelveId() {
+        PlantaReciclaje p1 = new PlantaReciclaje(7L, "PlasSB", "Dir 1", "48001");
+        when(plantaReciclajeRepository.findByNombre("PlasSB")).thenReturn(Optional.of(p1));
+
+        assertEquals(7L, service.buscarIdPorNombre("PlasSB"));
+    }
+
+    @Test
+    void buscarIdPorNombre_inexistenteONulo_devuelveNull() {
+        when(plantaReciclajeRepository.findByNombre("Desconocida")).thenReturn(Optional.empty());
+
+        assertNull(service.buscarIdPorNombre("Desconocida"));
+        assertNull(service.buscarIdPorNombre(null));
+        assertNull(service.buscarIdPorNombre("   "));
     }
 }

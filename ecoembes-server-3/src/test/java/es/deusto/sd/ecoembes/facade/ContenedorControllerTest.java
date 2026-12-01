@@ -1,190 +1,167 @@
-
 package es.deusto.sd.ecoembes.facade;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import es.deusto.sd.ecoembes.dto.ContenedorDTO;
 import es.deusto.sd.ecoembes.dto.EstadoDTO;
 import es.deusto.sd.ecoembes.entity.Contenedor;
 import es.deusto.sd.ecoembes.entity.EstadoContenedor;
 import es.deusto.sd.ecoembes.entity.NivelLlenado;
-import es.deusto.sd.ecoembes.service.AlertaService;
+import es.deusto.sd.ecoembes.entity.Zona;
+import es.deusto.sd.ecoembes.service.AuthService;
 import es.deusto.sd.ecoembes.service.ContenedorService;
 
-class ContenedorServiceTest {
+class ContenedorControllerTest {
 
-    private ContenedorService service;
-    private LocalDateTime fecha;
-    private Contenedor contenedor;
+    private static final Long TOKEN = 123L;
+
+    private ContenedorService contenedorService;
+    private AuthService authService;
+    private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        service = new ContenedorService(new AlertaService());
+        contenedorService = mock(ContenedorService.class);
+        authService = mock(AuthService.class);
 
-        fecha = LocalDateTime.of(2026, 11, 14, 10, 0);
-
-        contenedor = service.crearContenedor(
-                new ContenedorDTO(null, "Calle Mayor 10", "48001", 100));
+        mockMvc = MockMvcBuilders
+                .standaloneSetup(new ContenedorController(contenedorService, authService))
+                .build();
     }
 
     @Test
-    void createsContainerAndGeneratesId() {
+    void crear_tokenValido_devuelve201() throws Exception {
+        Zona zona = new Zona(1L, "48001");
+        Contenedor creado = new Contenedor(1L, "Calle Mayor 10", 100, zona);
 
-        assertNotNull(contenedor.getId());
-        assertEquals(1L, contenedor.getId());
+        when(contenedorService.crearContenedor(any(ContenedorDTO.class))).thenReturn(creado);
 
-        assertEquals("Calle Mayor 10", contenedor.getDireccion());
-        assertEquals("48001", contenedor.getZona().getCodigoPostal());
+        mockMvc.perform(post("/contenedores")
+                .param("token", String.valueOf(TOKEN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"direccion\":\"Calle Mayor 10\",\"codigoPostal\":\"48001\",\"capacidadInicial\":100}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.codigoPostal").value("48001"));
+
+        verify(authService).validarToken(TOKEN);
+        verify(contenedorService).crearContenedor(any(ContenedorDTO.class));
     }
 
     @Test
-    void rejectsInvalidContainerData() {
+    void crear_tokenInvalido_devuelve401() throws Exception {
+        doThrow(new SecurityException("Token inválido")).when(authService).validarToken(TOKEN);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> service.crearContenedor(null));
+        mockMvc.perform(post("/contenedores")
+                .param("token", String.valueOf(TOKEN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"direccion\":\"Calle Mayor 10\",\"codigoPostal\":\"48001\",\"capacidadInicial\":100}"))
+                .andExpect(status().isUnauthorized());
 
-        assertThrows(IllegalArgumentException.class,
-                () -> service.crearContenedor(
-                        new ContenedorDTO(null, "", "48001", 100)));
-
-        assertThrows(IllegalArgumentException.class,
-                () -> service.crearContenedor(
-                        new ContenedorDTO(null, "Calle", "48001", 0)));
-
-        assertThrows(IllegalArgumentException.class,
-                () -> service.crearContenedor(
-                        new ContenedorDTO(null, "Calle", "", 100)));
+        verifyNoInteractions(contenedorService);
     }
 
     @Test
-    void rejectsDuplicateContainerId() {
+    void actualizarEstado_datosValidos_devuelve200() throws Exception {
+        EstadoContenedor estado = new EstadoContenedor(
+                LocalDateTime.of(2026, 11, 16, 10, 0), 50, NivelLlenado.NARANJA);
 
-        // El contenedor del setUp ya tiene el ID 1.
-        ContenedorDTO dto = new ContenedorDTO(
-                1L, "Calle Nueva 20", "48002", 200);
+        when(contenedorService.actualizarEstado(eq(1L), any(EstadoDTO.class))).thenReturn(estado);
 
-        // Intentar crear otro contenedor con ID 1 debe producir un error.
-        assertThrows(IllegalArgumentException.class,
-                () -> service.crearContenedor(dto));
-
-        // El contenedor original debe conservar sus datos.
-        assertEquals(1L, contenedor.getId());
-        assertEquals("Calle Mayor 10", contenedor.getDireccion());
-        assertEquals("48001", contenedor.getZona().getCodigoPostal());
+        mockMvc.perform(put("/contenedores/1/estado")
+                .param("token", String.valueOf(TOKEN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fecha\":\"2026-11-16T10:00:00\",\"numeroEnvases\":50,\"nivel\":\"NARANJA\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.numeroEnvases").value(50))
+                .andExpect(jsonPath("$.nivel").value("NARANJA"));
     }
 
     @Test
-    void generatesNextIdAfterManualId() {
+    void actualizarEstado_contenedorInexistente_devuelve404() throws Exception {
+        when(contenedorService.actualizarEstado(eq(99L), any(EstadoDTO.class)))
+                .thenThrow(new NoSuchElementException("No existe"));
 
-        // Creamos un contenedor con ID manual 12.
-        Contenedor manual = service.crearContenedor(
-                new ContenedorDTO(12L, "Calle Manual", "48003", 100));
-
-        assertEquals(12L, manual.getId());
-
-        // El siguiente contenedor automático debe tener ID 13.
-        Contenedor automatico = service.crearContenedor(
-                new ContenedorDTO(null, "Calle Automatica", "48004", 100));
-
-        assertEquals(13L, automatico.getId());
+        mockMvc.perform(put("/contenedores/99/estado")
+                .param("token", String.valueOf(TOKEN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fecha\":\"2026-11-16T10:00:00\",\"numeroEnvases\":50,\"nivel\":\"NARANJA\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void updatesAndConsultsLatestStateForDate() {
+    void consultarEstado_tokenValido_devuelve200() throws Exception {
+        LocalDate fecha = LocalDate.of(2026, 11, 16);
+        EstadoContenedor estado = new EstadoContenedor(
+                fecha.atTime(12, 0), 80, NivelLlenado.ROJO);
 
-        service.actualizarEstado(
-                contenedor.getId(),
-                new EstadoDTO(fecha, 30, NivelLlenado.VERDE));
+        when(contenedorService.consultarEstado(1L, fecha)).thenReturn(estado);
 
-        service.actualizarEstado(
-                contenedor.getId(),
-                new EstadoDTO(fecha.plusHours(2), 70, NivelLlenado.NARANJA));
+        mockMvc.perform(get("/contenedores/1/estado")
+                .param("token", String.valueOf(TOKEN))
+                .param("fecha", "2026-11-16"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nivel").value("ROJO"));
 
-        // Comprobamos que se han guardado los dos estados.
-        List<EstadoContenedor> estados = contenedor.getEstados();
-
-        assertEquals(2, estados.size());
-
-        // El último estado debe contener los datos de la segunda actualización.
-        EstadoContenedor ultimoEstado = estados.get(estados.size() - 1);
-
-        assertEquals(70, ultimoEstado.getNumeroEnvases());
-        assertEquals(NivelLlenado.NARANJA, ultimoEstado.getNivel());
+        verify(authService).validarToken(TOKEN);
     }
 
     @Test
-    void rejectsStateForUnknownContainerAndCapacityOverflow() {
+    void consultarUso_tokenValido_devuelve200() throws Exception {
+        LocalDate ini = LocalDate.of(2026, 11, 1);
+        LocalDate fin = LocalDate.of(2026, 11, 16);
+        EstadoContenedor estado = new EstadoContenedor(
+                LocalDateTime.of(2026, 11, 10, 9, 0), 40, NivelLlenado.VERDE);
 
-        assertThrows(java.util.NoSuchElementException.class,
-                () -> service.actualizarEstado(
-                        999L,
-                        new EstadoDTO(fecha, 10, NivelLlenado.VERDE)));
+        when(contenedorService.consultarUso(1L, ini, fin)).thenReturn(List.of(estado));
 
-        assertThrows(IllegalArgumentException.class,
-                () -> service.actualizarEstado(
-                        contenedor.getId(),
-                        new EstadoDTO(fecha, 101, NivelLlenado.ROJO)));
+        mockMvc.perform(get("/contenedores/1/uso")
+                .param("token", String.valueOf(TOKEN))
+                .param("ini", "2026-11-01")
+                .param("fin", "2026-11-16"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].numeroEnvases").value(40));
 
-        assertThrows(IllegalArgumentException.class,
-                () -> service.actualizarEstado(
-                        contenedor.getId(),
-                        new EstadoDTO(fecha, 10, null)));
+        verify(authService).validarToken(TOKEN);
     }
 
     @Test
-    void filtersUsageBetweenDates() {
+    void consultarZona_tokenValido_devuelve200() throws Exception {
+        LocalDate fecha = LocalDate.of(2026, 11, 16);
+        EstadoContenedor estado = new EstadoContenedor(
+                fecha.atTime(10, 0), 30, NivelLlenado.VERDE);
 
-        service.actualizarEstado(
-                contenedor.getId(),
-                new EstadoDTO(fecha.minusDays(2), 10, NivelLlenado.VERDE));
+        when(contenedorService.consultarZona("48001", fecha)).thenReturn(List.of(estado));
 
-        service.actualizarEstado(
-                contenedor.getId(),
-                new EstadoDTO(fecha, 20, NivelLlenado.NARANJA));
+        mockMvc.perform(get("/contenedores/zona")
+                .param("token", String.valueOf(TOKEN))
+                .param("cp", "48001")
+                .param("fecha", "2026-11-16"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].nivel").value("VERDE"));
 
-        service.actualizarEstado(
-                contenedor.getId(),
-                new EstadoDTO(fecha.plusDays(2), 30, NivelLlenado.ROJO));
-
-        List<EstadoContenedor> uso = service.consultarUso(
-                contenedor.getId(),
-                fecha.toLocalDate(),
-                fecha.toLocalDate());
-
-        assertEquals(1, uso.size());
-        assertEquals(20, uso.get(0).getNumeroEnvases());
-        assertEquals(NivelLlenado.NARANJA, uso.get(0).getNivel());
-    }
-
-    @Test
-    void rejectsUsageForUnknownContainer() {
-
-        assertThrows(java.util.NoSuchElementException.class,
-                () -> service.consultarUso(
-                        999L,
-                        fecha.toLocalDate(),
-                        fecha.toLocalDate()));
-    }
-
-    @Test
-    void rejectsInvalidUsageDateRange() {
-
-        assertThrows(IllegalArgumentException.class,
-                () -> service.consultarUso(
-                        contenedor.getId(),
-                        null,
-                        fecha.toLocalDate()));
-
-        assertThrows(IllegalArgumentException.class,
-                () -> service.consultarUso(
-                        contenedor.getId(),
-                        fecha.toLocalDate(),
-                        fecha.toLocalDate().minusDays(1)));
+        verify(authService).validarToken(TOKEN);
     }
 }

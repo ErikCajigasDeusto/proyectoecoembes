@@ -1,14 +1,15 @@
 package es.deusto.sd.ecoembes.service;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import es.deusto.sd.ecoembes.dao.PersonalRepository;
 import es.deusto.sd.ecoembes.entity.Personal;
 
 class AuthServiceTest {
@@ -16,14 +17,17 @@ class AuthServiceTest {
     private static final String EMAIL = "ana.garcia@ecoembes.es";
     private static final String PASSWORD = "password123";
 
+    private PersonalRepository personalRepository;
     private AuthService service;
     private Personal empleado;
 
     @BeforeEach
     void setUp() {
-        service = new AuthService();
+        personalRepository = mock(PersonalRepository.class);
+        service = new AuthService(personalRepository);
         empleado = new Personal(1L, "Ana García", EMAIL, PASSWORD);
-        service.addPersonal(empleado);
+
+        when(personalRepository.findByEmail(EMAIL)).thenReturn(Optional.of(empleado));
     }
 
     @Test
