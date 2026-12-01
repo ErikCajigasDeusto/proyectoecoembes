@@ -1,5 +1,5 @@
-package es.deusto.sd.PlastSB.service;
 
+package es.deusto.sd.PlastSB.service;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -34,13 +34,14 @@ public class CapacidadService {
                                 "No existe capacidad para la fecha: "
                                         + fecha));
     }
-    
-    
+
     // Consultar la última capacidad registrada
     public Capacidad consultarUltimaCapacidad() {
-        return repository.findFirstByOrderByIdDesc()
-                .orElseThrow(() -> new NoSuchElementException(
-                        "No existen registros de capacidad"));
+
+        return repository.findFirstByOrderByFechaDesc()
+                .orElseThrow(() ->
+                        new NoSuchElementException(
+                                "No existen registros de capacidad"));
     }
 
     // Consultar capacidades entre dos fechas opcionales
@@ -48,31 +49,33 @@ public class CapacidadService {
             LocalDate desde,
             LocalDate hasta) {
 
-        // Comprobar que el rango sea válido
         if (desde != null && hasta != null
                 && desde.isAfter(hasta)) {
 
             throw new IllegalArgumentException(
-                    "La fecha de inicio no puede ser posterior a la fecha de fin");
+                    "La fecha inicial no puede ser posterior a la final");
         }
 
         // Ninguna fecha indicada: devolver todas
         if (desde == null && hasta == null) {
-            return repository.findAll();
+        	return repository.findAllByOrderByFechaAsc();
         }
 
-        // Solo fecha inicial: desde esa fecha en adelante
+        // Solo fecha inicial
         if (desde != null && hasta == null) {
-            return repository.findByFechaGreaterThanEqual(desde);
+            return repository
+                    .findByFechaGreaterThanEqualOrderByFechaAsc(desde);
         }
 
-        // Solo fecha final: hasta esa fecha
+        // Solo fecha final
         if (desde == null) {
-            return repository.findByFechaLessThanEqual(hasta);
+            return repository
+                    .findByFechaLessThanEqualOrderByFechaAsc(hasta);
         }
 
-        // Ambas fechas: devolver el intervalo
-        return repository.findByFechaBetween(desde, hasta);
+        // Ambas fechas
+        return repository
+                .findByFechaBetweenOrderByFechaAsc(desde, hasta);
     }
 
     // Guardar una capacidad
@@ -82,6 +85,8 @@ public class CapacidadService {
                 || capacidad.getFecha() == null
                 || capacidad.getNombrePlanta() == null
                 || capacidad.getNombrePlanta().isBlank()
+                || !Double.isFinite(capacidad.getCapacidadTotal())
+                || !Double.isFinite(capacidad.getCapacidadDisponible())
                 || capacidad.getCapacidadTotal() < 0
                 || capacidad.getCapacidadDisponible() < 0
                 || capacidad.getCapacidadDisponible()
@@ -98,44 +103,60 @@ public class CapacidadService {
     public List<Capacidad> consultarTodas() {
         return repository.findAll();
     }
-    
-    
+
+    // Procesar una notificación de recogida
     @Transactional
     public Capacidad procesarNotificacion(
             LocalDate fecha,
-            int numContenedores) {
+            int numContenedores,
+            double totalEnvases) {
 
-        // 1. Validar los datos recibidos
+        // 1. Validar la fecha
         if (fecha == null) {
             throw new IllegalArgumentException(
                     "La fecha es obligatoria");
         }
 
+        // 2. Validar el número de contenedores
         if (numContenedores <= 0) {
             throw new IllegalArgumentException(
                     "El número de contenedores debe ser positivo");
         }
 
-        // 2. Buscar el último registro existente
-        Capacidad ultimaCapacidad = repository
-                .findFirstByOrderByIdDesc()
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "No existen registros de capacidad"));
+        // 3. Validar la cantidad recogida
+        if (!Double.isFinite(totalEnvases) || totalEnvases <= 0) {
+            throw new IllegalArgumentException(
+                    "La cantidad de material recogido debe ser positiva");
+        }
 
-        // 3. Comprobar que hay capacidad suficiente
-        if (numContenedores >
+        // 4. Obtener la capacidad más reciente
+        Capacidad ultimaCapacidad = repository
+                .findFirstByOrderByFechaDesc()
+                .orElseThrow(() ->
+                        new NoSuchElementException(
+                                "No existen registros de capacidad"));
+
+        // 5. Evitar aplicar una notificación sobre una fecha antigua
+        if (fecha.isBefore(ultimaCapacidad.getFecha())) {
+            throw new IllegalArgumentException(
+                    "La fecha de la notificación es anterior "
+                    + "a la última capacidad registrada");
+        }
+
+        // 6. Comprobar que hay capacidad suficiente
+        if (totalEnvases >
                 ultimaCapacidad.getCapacidadDisponible()) {
 
             throw new IllegalArgumentException(
                     "La planta no dispone de capacidad suficiente");
         }
 
-        // 4. Restar el número de contenedores
+        // 7. Calcular la nueva capacidad disponible
         double nuevaCapacidadDisponible =
                 ultimaCapacidad.getCapacidadDisponible()
-                        - numContenedores;
+                        - totalEnvases;
 
-        // 5. Crear un nuevo registro sin modificar el anterior
+        // 8. Crear un nuevo registro sin modificar el anterior
         Capacidad nuevaCapacidad = new Capacidad(
                 ultimaCapacidad.getNombrePlanta(),
                 fecha,
@@ -143,7 +164,7 @@ public class CapacidadService {
                 nuevaCapacidadDisponible
         );
 
-        // 6. Guardar el nuevo registro en H2
+        // 9. Guardar el nuevo registro en H2
         return repository.save(nuevaCapacidad);
     }
 }

@@ -14,7 +14,7 @@ import es.deusto.sd.PlastSB.entity.Capacidad;
 import es.deusto.sd.PlastSB.service.CapacidadService;
 
 @RestController
-@RequestMapping("/api/capacidades")
+@RequestMapping("/capacidades")
 public class CapacidadController {
 
     private final CapacidadService service;

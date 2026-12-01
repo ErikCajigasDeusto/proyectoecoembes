@@ -12,16 +12,23 @@ import es.deusto.sd.PlastSB.entity.Capacidad;
 public interface CapacidadRepository
         extends JpaRepository<Capacidad, Long> {
 
+    // Buscar la capacidad correspondiente a una fecha
     Optional<Capacidad> findByFecha(LocalDate fecha);
 
-    List<Capacidad> findByFechaBetween(
+    // Buscar capacidades entre dos fechas, ordenadas cronológicamente
+    List<Capacidad> findByFechaBetweenOrderByFechaAsc(
             LocalDate desde, LocalDate hasta);
 
-    List<Capacidad> findByFechaGreaterThanEqual(
+    // Buscar capacidades desde una fecha, ordenadas cronológicamente
+    List<Capacidad> findByFechaGreaterThanEqualOrderByFechaAsc(
             LocalDate desde);
 
-    List<Capacidad> findByFechaLessThanEqual(
+    // Buscar capacidades hasta una fecha, ordenadas cronológicamente
+    List<Capacidad> findByFechaLessThanEqualOrderByFechaAsc(
             LocalDate hasta);
 
-    Optional<Capacidad> findFirstByOrderByIdDesc();
+    // Obtener el registro con la fecha más reciente
+    Optional<Capacidad> findFirstByOrderByFechaDesc();
+    
+    List<Capacidad> findAllByOrderByFechaAsc();
 }

@@ -1,3 +1,4 @@
+
 package es.deusto.sd.PlastSB.facade;
 
 import org.springframework.http.HttpStatus;
@@ -29,7 +30,8 @@ public class NotificacionController {
             Capacidad capacidadActualizada =
                     capacidadService.procesarNotificacion(
                             notificacion.getFecha(),
-                            notificacion.getNumContenedores());
+                            notificacion.getNumContenedores(),
+                            notificacion.getTotalEnvases());
 
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(capacidadActualizada);
