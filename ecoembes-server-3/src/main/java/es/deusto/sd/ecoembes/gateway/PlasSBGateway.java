@@ -1,7 +1,9 @@
 
 package es.deusto.sd.ecoembes.gateway;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -12,7 +14,7 @@ import es.deusto.sd.ecoembes.dto.CapacidadPlasSBDTO;
 import es.deusto.sd.ecoembes.dto.NotificacionPlasSBDTO;
 
 @Component
-public class PlasSBGateway {
+public class PlasSBGateway implements IGatewayPlantaReciclaje {
 
     private final RestClient restClient;
 
@@ -54,5 +56,35 @@ public class PlasSBGateway {
                 .body(notificacion)
                 .retrieve()
                 .body(CapacidadPlasSBDTO.class);
+    }
+
+    // Consultar la capacidad de una fecha concreta
+    @Override
+    public Optional<Double> consultarCapacidad(LocalDate fecha) {
+
+        if (fecha == null) {
+            throw new IllegalArgumentException(
+                    "La fecha no puede ser nula");
+        }
+
+        return consultarTodas().stream()
+                .filter(capacidad -> fecha.equals(capacidad.getFecha()))
+                .map(CapacidadPlasSBDTO::getCapacidadDisponible)
+                .findFirst();
+    }
+
+    // Notificar una asignación mediante REST
+    @Override
+    public void notificarAsignacion(
+            LocalDate fecha,
+            int numContenedores,
+            int totalEnvases) {
+
+        NotificacionPlasSBDTO notificacion =
+                new NotificacionPlasSBDTO(
+                        fecha,
+                        numContenedores);
+
+        enviarNotificacion(notificacion);
     }
 }

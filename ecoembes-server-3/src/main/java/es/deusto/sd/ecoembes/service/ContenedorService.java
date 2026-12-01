@@ -2,13 +2,15 @@ package es.deusto.sd.ecoembes.service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import es.deusto.sd.ecoembes.dao.ContenedorRepository;
+import es.deusto.sd.ecoembes.dao.EstadoContenedorRepository;
+import es.deusto.sd.ecoembes.dao.ZonaRepository;
 import es.deusto.sd.ecoembes.dto.ContenedorDTO;
 import es.deusto.sd.ecoembes.dto.EstadoDTO;
 import es.deusto.sd.ecoembes.entity.Contenedor;
@@ -18,18 +20,23 @@ import es.deusto.sd.ecoembes.entity.Zona;
 @Service
 public class ContenedorService {
 
-    private final Map<Long, Contenedor> contenedores = new HashMap<>();
-    private final Map<String, Zona> zonas = new HashMap<>();
-
-    private Long siguienteIdContenedor = 1L;
-    private Long siguienteIdZona = 1L;
-
+    private final ContenedorRepository contenedorRepository;
+    private final ZonaRepository zonaRepository;
+    private final EstadoContenedorRepository estadoContenedorRepository;
     private final AlertaService alertaService;
 
-    public ContenedorService(AlertaService alertaService) {
+    public ContenedorService(
+            ContenedorRepository contenedorRepository,
+            ZonaRepository zonaRepository,
+            EstadoContenedorRepository estadoContenedorRepository,
+            AlertaService alertaService) {
+        this.contenedorRepository = contenedorRepository;
+        this.zonaRepository = zonaRepository;
+        this.estadoContenedorRepository = estadoContenedorRepository;
         this.alertaService = alertaService;
     }
 
+    @Transactional
     public Contenedor crearContenedor(ContenedorDTO dto) {
         if (dto == null
                 || dto.getCodigoPostal() == null
@@ -40,38 +47,29 @@ public class ContenedorService {
             throw new IllegalArgumentException("Datos del contenedor inválidos");
         }
 
-        Long id = siguienteIdContenedor++;
         String cp = dto.getCodigoPostal();
 
-        Zona zona = zonas.get(cp);
-        if (zona == null) {
-            zona = new Zona(siguienteIdZona++, cp);
-            zonas.put(cp, zona);
-        }
+        Zona zona = zonaRepository.findByCodigoPostal(cp)
+                .orElseGet(() -> zonaRepository.save(new Zona(null, cp)));
 
         Contenedor contenedor = new Contenedor(
-                id,
+                null,
                 dto.getDireccion(),
                 dto.getCapacidadInicial(),
                 zona);
 
         zona.getContenedores().add(contenedor);
-        contenedores.put(id, contenedor);
 
-        // Registra el contenedor en el servicio interno de alertas
-        alertaService.registrarContenedor(contenedor);
-
-        return contenedor;
+        return contenedorRepository.save(contenedor);
     }
 
+    @Transactional(readOnly = true)
     public Contenedor obtenerPorId(Long id) {
-        Contenedor contenedor = contenedores.get(id);
-        if (contenedor == null) {
-            throw new NoSuchElementException("No existe el contenedor con id: " + id);
-        }
-        return contenedor;
+        return contenedorRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("No existe el contenedor con id: " + id));
     }
 
+    @Transactional
     public EstadoContenedor actualizarEstado(Long id, EstadoDTO dto) {
         if (dto == null
                 || dto.getNivel() == null
@@ -79,10 +77,7 @@ public class ContenedorService {
             throw new IllegalArgumentException("Datos de estado inválidos");
         }
 
-        Contenedor contenedor = contenedores.get(id);
-        if (contenedor == null) {
-            throw new NoSuchElementException("No existe el contenedor con id: " + id);
-        }
+        Contenedor contenedor = obtenerPorId(id);
 
         if (dto.getNumeroEnvases() > contenedor.getCapacidadInicial()) {
             throw new IllegalArgumentException("El número de envases supera la capacidad del contenedor");
@@ -97,34 +92,25 @@ public class ContenedorService {
             ultimoEstado.setFecha(dto.getFecha());
         }
 
-        // Dispara la evaluación interna de saturación (> 80 %)
+        ultimoEstado = estadoContenedorRepository.save(ultimoEstado);
+
         alertaService.evaluarSaturacion();
 
         return ultimoEstado;
     }
 
+    @Transactional(readOnly = true)
     public EstadoContenedor consultarEstado(Long id, LocalDate fecha) {
-    	
-    	Contenedor contenedor = contenedores.get(id);
-        if (contenedor == null) {
-            throw new NoSuchElementException(
-                    "No existe el contenedor con id: " + id);
-        }
+        Contenedor contenedor = obtenerPorId(id);
+
+        List<EstadoContenedor> estados = (fecha != null)
+                ? estadoContenedorRepository.findByContenedorIdAndFechaBetween(
+                        id, fecha.atStartOfDay(), fecha.atTime(23, 59, 59))
+                : contenedor.getEstados();
 
         EstadoContenedor resultado = null;
-
-        for (EstadoContenedor estado : contenedor.getEstados()) {
-
-            // Si se proporciona fecha, solo considerar estados de ese día
-            if (fecha != null
-                    && !estado.getFecha().toLocalDate().equals(fecha)) {
-                continue;
-            }
-
-            // Obtener el estado más reciente que cumpla el filtro
-            if (resultado == null
-                    || estado.getFecha().isAfter(resultado.getFecha())) {
-
+        for (EstadoContenedor estado : estados) {
+            if (resultado == null || estado.getFecha().isAfter(resultado.getFecha())) {
                 resultado = estado;
             }
         }
@@ -132,14 +118,17 @@ public class ContenedorService {
         return resultado;
     }
 
+    @Transactional(readOnly = true)
     public List<EstadoContenedor> consultarUso(Long id, LocalDate ini, LocalDate fin) {
         if (ini != null && fin != null && ini.isAfter(fin)) {
             throw new IllegalArgumentException("La fecha de inicio no puede ser posterior a la fecha de fin");
         }
 
-        Contenedor contenedor = contenedores.get(id);
-        if (contenedor == null) {
-            throw new NoSuchElementException("No existe el contenedor con id: " + id);
+        Contenedor contenedor = obtenerPorId(id);
+
+        if (ini != null && fin != null) {
+            return estadoContenedorRepository.findByContenedorIdAndFechaBetween(
+                    id, ini.atStartOfDay(), fin.atTime(23, 59, 59));
         }
 
         List<EstadoContenedor> resultado = new ArrayList<>();
@@ -155,31 +144,22 @@ public class ContenedorService {
         return resultado;
     }
 
+    @Transactional(readOnly = true)
     public List<EstadoContenedor> consultarZona(String codigoPostal, LocalDate fecha) {
         List<EstadoContenedor> resultado = new ArrayList<>();
         LocalDate fechaConsulta = (fecha != null) ? fecha : LocalDate.now();
 
-        if (codigoPostal != null && !codigoPostal.isBlank()) {
-            Zona zona = zonas.get(codigoPostal);
-            if (zona == null) {
-                return resultado;
-            }
-            for (Contenedor contenedor : zona.getContenedores()) {
-                EstadoContenedor estado = consultarEstado(contenedor.getId(), fechaConsulta);
-                if (estado != null) {
-                    resultado.add(estado);
-                }
-            }
-        } else {
-            for (Zona zona : zonas.values()) {
-                for (Contenedor contenedor : zona.getContenedores()) {
-                    EstadoContenedor estado = consultarEstado(contenedor.getId(), fechaConsulta);
-                    if (estado != null) {
-                        resultado.add(estado);
-                    }
-                }
+        List<Contenedor> contenedores = (codigoPostal != null && !codigoPostal.isBlank())
+                ? contenedorRepository.findByZonaCodigoPostal(codigoPostal)
+                : contenedorRepository.findAll();
+
+        for (Contenedor contenedor : contenedores) {
+            EstadoContenedor estado = consultarEstado(contenedor.getId(), fechaConsulta);
+            if (estado != null) {
+                resultado.add(estado);
             }
         }
+
         return resultado;
     }
 }

@@ -1,173 +1,153 @@
+
 package es.deusto.sd.ecoembes.service;
 
-import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import es.deusto.sd.ecoembes.client.EcoembesClient;
+import es.deusto.sd.ecoembes.dao.AsignacionRepository;
+import es.deusto.sd.ecoembes.dao.ContenedorRepository;
+import es.deusto.sd.ecoembes.dao.PersonalRepository;
+import es.deusto.sd.ecoembes.dao.PlantaReciclajeRepository;
 import es.deusto.sd.ecoembes.dto.AsignacionDTO;
 import es.deusto.sd.ecoembes.entity.Asignacion;
 import es.deusto.sd.ecoembes.entity.Contenedor;
 import es.deusto.sd.ecoembes.entity.Personal;
 import es.deusto.sd.ecoembes.entity.PlantaReciclaje;
+import es.deusto.sd.ecoembes.gateway.IGatewayPlantaReciclaje;
+import es.deusto.sd.ecoembes.gateway.PlantaGatewayFactory;
 
 @Service
 public class AsignacionService {
 
-    // Almacén en memoria del servidor (Prototipo 1)
-    private final Map<Long, Asignacion> asignaciones =
-            new ConcurrentHashMap<>();
+    private final AsignacionRepository asignacionRepository;
+    private final PlantaReciclajeRepository plantaReciclajeRepository;
+    private final ContenedorRepository contenedorRepository;
+    private final PersonalRepository personalRepository;
+    private final PlantaGatewayFactory gatewayFactory;
 
-    private final Map<Long, PlantaReciclaje> plantas =
-            new ConcurrentHashMap<>();
+    public AsignacionService(
+            AsignacionRepository asignacionRepository,
+            PlantaReciclajeRepository plantaReciclajeRepository,
+            ContenedorRepository contenedorRepository,
+            PersonalRepository personalRepository,
+            PlantaGatewayFactory gatewayFactory) {
 
-    private final Map<Long, Contenedor> contenedores =
-            new ConcurrentHashMap<>();
-
-    private final Map<Long, Personal> empleados =
-            new ConcurrentHashMap<>();
-
-    private final AtomicLong siguienteIdAsignacion = new AtomicLong(1L);
-
-    // Cliente TCP hacia Servidor-ContSocket (Prototipo 2)
-    private final Optional<EcoembesClient> contSocketClient;
-
-    public AsignacionService(Optional<EcoembesClient> contSocketClient) {
-        this.contSocketClient = contSocketClient;
+        this.asignacionRepository = asignacionRepository;
+        this.plantaReciclajeRepository = plantaReciclajeRepository;
+        this.contenedorRepository = contenedorRepository;
+        this.personalRepository = personalRepository;
+        this.gatewayFactory = gatewayFactory;
     }
 
-    // Crear una asignación
+    @Transactional
     public AsignacionDTO crearAsignacion(AsignacionDTO dto) {
 
-        if (dto == null || dto.getIdPlanta() == null ||
-                dto.getIdPersonal() == null ||
-                dto.getFecha() == null ||
-                dto.getIdsContenedores() == null ||
-                dto.getIdsContenedores().isEmpty()) {
+        if (dto == null || dto.getIdPlanta() == null
+                || dto.getIdPersonal() == null
+                || dto.getFecha() == null
+                || dto.getIdsContenedores() == null
+                || dto.getIdsContenedores().isEmpty()) {
+
             throw new IllegalArgumentException(
-                    "Datos de asignación incompletos"
-            );
+                    "Datos de asignación incompletos");
         }
 
-        PlantaReciclaje planta = plantas.get(dto.getIdPlanta());
-        Personal empleado = empleados.get(dto.getIdPersonal());
+        PlantaReciclaje planta = plantaReciclajeRepository
+                .findById(dto.getIdPlanta())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Planta no encontrada: " + dto.getIdPlanta()));
 
-        if (planta == null || empleado == null) {
-            throw new IllegalArgumentException(
-                    "Planta o empleado no encontrado"
-            );
-        }
+        Personal empleado = personalRepository
+                .findById(dto.getIdPersonal())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Empleado no encontrado: " + dto.getIdPersonal()));
 
         List<Contenedor> seleccionados = new ArrayList<>();
 
         for (Long idContenedor : dto.getIdsContenedores()) {
-            Contenedor contenedor = contenedores.get(idContenedor);
 
-            if (contenedor == null) {
-                throw new IllegalArgumentException(
-                        "Contenedor no encontrado: " + idContenedor
-                );
-            }
+            Contenedor contenedor = contenedorRepository
+                    .findById(idContenedor)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Contenedor no encontrado: " + idContenedor));
 
             seleccionados.add(contenedor);
         }
 
-        Long id = siguienteIdAsignacion.getAndIncrement();
-
         Asignacion asignacion = new Asignacion(
-                id,
+                null,
                 dto.getFecha(),
                 planta,
-                empleado
-        );
+                empleado);
 
         asignacion.setContenedores(seleccionados);
         asignacion.calcularTotalEnvases();
 
-        // Notificar a ContSocket: comprueba capacidad y descuenta de forma atómica.
-        // Si no hay capacidad (o la fecha no existe) la asignación no se crea.
-        if (contSocketClient.isPresent()) {
-            try {
-                boolean aceptada = contSocketClient.get().notificar(
-                        dto.getFecha(),
-                        seleccionados.size(),
-                        asignacion.getTotalEnvases()
-                );
+        // Elegir el Gateway según la planta
+        IGatewayPlantaReciclaje gateway =
+                gatewayFactory.crearGateway(planta);
 
-                if (!aceptada) {
-                    throw new IllegalArgumentException(
-                            "ContSocket: capacidad insuficiente o fecha no válida"
-                    );
-                }
-            } catch (IOException e) {
-                throw new IllegalStateException(
-                        "No se pudo contactar con ContSocket: " + e.getMessage(), e
-                );
-            }
-        }
+        // Notificar al servidor externo correspondiente
+        // antes de guardar la asignación en H2
+        gateway.notificarAsignacion(
+                dto.getFecha(),
+                seleccionados.size(),
+                asignacion.getTotalEnvases());
 
-        asignaciones.put(id, asignacion);
+        asignacion = asignacionRepository.save(asignacion);
 
         return convertirADTO(asignacion);
     }
 
-    // Consultar la capacidad disponible (toneladas) de ContSocket en una fecha
+    // Mantener la consulta original de capacidad de ContSocket
     public double consultarCapacidad(LocalDate fecha) {
-        EcoembesClient client = contSocketClient.orElseThrow(() ->
-                new IllegalStateException("ContSocket está desactivado (contsocket.enabled=false)"));
-        try {
-            return client.getCapacidad(fecha).orElseThrow(() -> new IllegalArgumentException(
-                    "No hay capacidad registrada para la fecha " + fecha
-            ));
-        } catch (IOException e) {
-            throw new IllegalStateException(
-                    "No se pudo contactar con ContSocket: " + e.getMessage(), e
-            );
-        }
+
+        PlantaReciclaje planta = plantaReciclajeRepository
+                .findByNombre("Planta de Reciclaje de Vitoria")
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Planta de Vitoria no encontrada"));
+
+        IGatewayPlantaReciclaje gateway =
+                gatewayFactory.crearGateway(planta);
+
+        return gateway.consultarCapacidad(fecha)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No hay capacidad registrada para la fecha " + fecha));
     }
 
-    // Consultar una asignación por su identificador
+    @Transactional(readOnly = true)
     public AsignacionDTO consultar(Long id) {
 
-        Asignacion asignacion = asignaciones.get(id);
-
-        if (asignacion == null) {
-            throw new IllegalArgumentException(
-                    "Asignación no encontrada"
-            );
-        }
+        Asignacion asignacion = asignacionRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Asignación no encontrada"));
 
         return convertirADTO(asignacion);
     }
 
-    // Consultar las asignaciones de una planta entre dos fechas
+    @Transactional(readOnly = true)
     public List<AsignacionDTO> consultarAsignaciones(
-            Long idPlanta, LocalDate ini, LocalDate fin) {
+            Long idPlanta,
+            LocalDate ini,
+            LocalDate fin) {
+
+        List<Asignacion> lista =
+                asignacionRepository.findByPlantaIdAndFechaBetween(
+                        idPlanta, ini, fin);
 
         List<AsignacionDTO> resultado = new ArrayList<>();
 
-        for (Asignacion asignacion : asignaciones.values()) {
-
-            if (Objects.equals(asignacion.getPlanta().getId(), idPlanta)
-                    && !asignacion.getFecha().isBefore(ini)
-                    && !asignacion.getFecha().isAfter(fin)) {
-
-                resultado.add(convertirADTO(asignacion));
-            }
+        for (Asignacion asignacion : lista) {
+            resultado.add(convertirADTO(asignacion));
         }
 
         return resultado;
     }
 
-    // Convertir entidad a DTO
     private AsignacionDTO convertirADTO(Asignacion asignacion) {
 
         List<Long> ids = new ArrayList<>();
@@ -182,20 +162,6 @@ public class AsignacionService {
                 ids,
                 asignacion.getFecha(),
                 asignacion.getTotalEnvases(),
-                asignacion.getPersonal().getId()
-        );
-    }
-
-    // Métodos para registrar datos simulados
-    public void addPlanta(PlantaReciclaje planta) {
-        plantas.put(planta.getId(), planta);
-    }
-
-    public void addContenedor(Contenedor contenedor) {
-        contenedores.put(contenedor.getId(), contenedor);
-    }
-
-    public void addPersonal(Personal personal) {
-        empleados.put(personal.getId(), personal);
+                asignacion.getPersonal().getId());
     }
 }
