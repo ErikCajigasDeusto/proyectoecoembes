@@ -6,16 +6,19 @@ public class NotificacionPlasSBDTO {
 
     private LocalDate fecha;
     private int numContenedores;
+    private double totalEnvases;
 
     public NotificacionPlasSBDTO() {
     }
 
     public NotificacionPlasSBDTO(
             LocalDate fecha,
-            int numContenedores) {
+            int numContenedores,
+            double totalEnvases) {
 
         this.fecha = fecha;
         this.numContenedores = numContenedores;
+        this.totalEnvases = totalEnvases;
     }
 
     public LocalDate getFecha() {
@@ -32,5 +35,13 @@ public class NotificacionPlasSBDTO {
 
     public void setNumContenedores(int numContenedores) {
         this.numContenedores = numContenedores;
+    }
+
+    public double getTotalEnvases() {
+        return totalEnvases;
+    }
+
+    public void setTotalEnvases(double totalEnvases) {
+        this.totalEnvases = totalEnvases;
     }
 }

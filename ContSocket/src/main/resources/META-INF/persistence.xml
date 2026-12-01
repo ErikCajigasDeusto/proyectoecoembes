@@ -2,7 +2,7 @@
   <persistence-unit name="contsocket-pu" transaction-type="RESOURCE_LOCAL">
     <class>es.deusto.sd.ContSocket.entity.Capacidad</class>
     <properties>
-      <property name="jakarta.persistence.jdbc.url" value="jdbc:h2:./data/contsocket"/>
+      <property name="jakarta.persistence.jdbc.url" value="jdbc:h2:file:./data/contsocketdb"/>
       <property name="jakarta.persistence.jdbc.driver" value="org.h2.Driver"/>
       <property name="jakarta.persistence.jdbc.user" value="sa"/>
       <property name="jakarta.persistence.jdbc.password" value=""/>

@@ -129,15 +129,17 @@ public class CapacidadService {
                     "La cantidad de material recogido debe ser positiva");
         }
 
-        // 4. Obtener la capacidad más reciente
+        // 4. Obtener la capacidad de la fecha indicada (o la más reciente si no existe para esa fecha)
         Capacidad ultimaCapacidad = repository
-                .findFirstByOrderByFechaDesc()
+                .findFirstByFechaOrderByIdDesc(fecha)
+                .or(() -> repository.findFirstByOrderByFechaDesc())
                 .orElseThrow(() ->
                         new NoSuchElementException(
                                 "No existen registros de capacidad"));
 
-        // 5. Evitar aplicar una notificación sobre una fecha antigua
-        if (fecha.isBefore(ultimaCapacidad.getFecha())) {
+        // 5. Evitar aplicar una notificación sobre una fecha antigua cuando no hay registro exacto
+        if (!fecha.equals(ultimaCapacidad.getFecha())
+                && fecha.isBefore(ultimaCapacidad.getFecha())) {
             throw new IllegalArgumentException(
                     "La fecha de la notificación es anterior "
                     + "a la última capacidad registrada");

@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -21,6 +23,8 @@ import es.deusto.sd.ecoembes.dto.NotificacionPlasSBDTO;
 @RestController
 @RequestMapping("/integracion/plassb")
 public class PlasSBController {
+
+    private static final Logger logger = LoggerFactory.getLogger(PlasSBController.class);
 
     private final PlasSBGateway plasSBGateway;
     private final PlantaService plantaService;
@@ -104,6 +108,7 @@ public class PlasSBController {
 
         } catch (RestClientException e) {
 
+            logger.error("Error al consultar capacidades en PlasSB", e);
             return ResponseEntity.status(
                     HttpStatus.BAD_GATEWAY).build();
         }
@@ -145,6 +150,7 @@ public class PlasSBController {
         } catch (RestClientException e) {
 
             // No se ha podido establecer correctamente la comunicación
+            logger.error("Error al enviar notificación a PlasSB", e);
             return ResponseEntity.status(
                     HttpStatus.BAD_GATEWAY).build();
         }

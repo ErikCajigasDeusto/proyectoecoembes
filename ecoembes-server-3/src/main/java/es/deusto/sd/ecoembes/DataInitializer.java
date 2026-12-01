@@ -69,16 +69,16 @@ public class DataInitializer {
 
             PlantaReciclaje plantaBilbao = plantaReciclajeRepository.save(new PlantaReciclaje(
                     null,
-                    "Planta de Reciclaje de Bilbao",
                     "Polígono Industrial Asua, Bilbao",
-                    "48950"
+                    "48950",
+                    "Planta de Reciclaje de Bilbao"
             ));
 
             PlantaReciclaje plantaVitoria = plantaReciclajeRepository.save(new PlantaReciclaje(
                     null,
-                    "Planta de Reciclaje de Vitoria",
                     "Polígono Industrial Jundiz, Vitoria-Gasteiz",
-                    "01015"
+                    "01015",
+                    "Planta de Reciclaje de Vitoria"
             ));
 
             logger.info("Plantas de reciclaje inicializadas en BD.");

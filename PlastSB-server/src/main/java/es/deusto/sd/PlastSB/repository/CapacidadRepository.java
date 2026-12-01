@@ -15,6 +15,9 @@ public interface CapacidadRepository
     // Buscar la capacidad correspondiente a una fecha
     Optional<Capacidad> findByFecha(LocalDate fecha);
 
+    // Buscar la capacidad más reciente registrada para una fecha concreta
+    Optional<Capacidad> findFirstByFechaOrderByIdDesc(LocalDate fecha);
+
     // Buscar capacidades entre dos fechas, ordenadas cronológicamente
     List<Capacidad> findByFechaBetweenOrderByFechaAsc(
             LocalDate desde, LocalDate hasta);

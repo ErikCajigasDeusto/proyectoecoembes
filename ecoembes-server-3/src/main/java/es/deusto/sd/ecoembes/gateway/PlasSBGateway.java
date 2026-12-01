@@ -19,9 +19,10 @@ public class PlasSBGateway implements IGatewayPlantaReciclaje {
     private final RestClient restClient;
 
     public PlasSBGateway(
+            RestClient.Builder restClientBuilder,
             @Value("${plassb.base-url}") String baseUrl) {
 
-        this.restClient = RestClient.builder()
+        this.restClient = restClientBuilder
                 .baseUrl(baseUrl)
                 .build();
     }
@@ -30,7 +31,7 @@ public class PlasSBGateway implements IGatewayPlantaReciclaje {
     public List<CapacidadPlasSBDTO> consultarTodas() {
 
         List<CapacidadPlasSBDTO> resultado = restClient.get()
-                .uri("/api/capacidades/todas")
+                .uri("/capacidades/todas")
                 .retrieve()
                 .body(new ParameterizedTypeReference<
                         List<CapacidadPlasSBDTO>>() {});
@@ -42,7 +43,7 @@ public class PlasSBGateway implements IGatewayPlantaReciclaje {
     public CapacidadPlasSBDTO consultarUltima() {
 
         return restClient.get()
-                .uri("/api/capacidades")
+                .uri("/capacidades")
                 .retrieve()
                 .body(CapacidadPlasSBDTO.class);
     }
@@ -70,7 +71,7 @@ public class PlasSBGateway implements IGatewayPlantaReciclaje {
         return consultarTodas().stream()
                 .filter(capacidad -> fecha.equals(capacidad.getFecha()))
                 .map(CapacidadPlasSBDTO::getCapacidadDisponible)
-                .findFirst();
+                .reduce((first, second) -> second);
     }
 
     // Notificar una asignación mediante REST
@@ -83,7 +84,8 @@ public class PlasSBGateway implements IGatewayPlantaReciclaje {
         NotificacionPlasSBDTO notificacion =
                 new NotificacionPlasSBDTO(
                         fecha,
-                        numContenedores);
+                        numContenedores,
+                        totalEnvases);
 
         enviarNotificacion(notificacion);
     }
