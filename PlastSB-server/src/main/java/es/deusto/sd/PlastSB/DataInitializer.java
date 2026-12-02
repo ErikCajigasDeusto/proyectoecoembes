@@ -22,12 +22,14 @@ public class DataInitializer {
             if (repository.count() > 0) {
                 return;
             }
-
+            
+            
+            logger.info("No se encontraron registros de capacidad en la base de datos. Inicializando datos de prueba...");
             LocalDate hoy = LocalDate.now();
             for (int i = 0; i <= 10; i++) {
                 repository.save(new Capacidad(
                         "Planta de Reciclaje de Bilbao",
-                        hoy.plusDays(i),
+                        hoy,
                         200.0,
                         200.0));
             }

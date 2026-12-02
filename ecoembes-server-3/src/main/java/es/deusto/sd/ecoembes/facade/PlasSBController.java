@@ -3,10 +3,13 @@ package es.deusto.sd.ecoembes.facade;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,16 +18,17 @@ import org.springframework.web.client.HttpClientErrorException;
 
 import es.deusto.sd.ecoembes.dto.CapacidadDTO;
 import es.deusto.sd.ecoembes.dto.CapacidadPlasSBDTO;
+import es.deusto.sd.ecoembes.dto.NotificacionPlasSBDTO;
 import es.deusto.sd.ecoembes.gateway.PlasSBGateway;
 import es.deusto.sd.ecoembes.service.AuthService;
 import es.deusto.sd.ecoembes.service.PlantaService;
-import es.deusto.sd.ecoembes.dto.NotificacionPlasSBDTO;
 
 @RestController
 @RequestMapping("/integracion/plassb")
 public class PlasSBController {
 
-    private static final Logger logger = LoggerFactory.getLogger(PlasSBController.class);
+    private static final Logger logger =
+            LoggerFactory.getLogger(PlasSBController.class);
 
     private final PlasSBGateway plasSBGateway;
     private final PlantaService plantaService;
@@ -40,47 +44,71 @@ public class PlasSBController {
         this.authService = authService;
     }
 
+    // Consultar la última capacidad de cada planta
+    // hasta una fecha determinada.
     @GetMapping("/capacidades")
     public ResponseEntity<List<CapacidadDTO>> consultarCapacidades(
+
             @RequestParam("token") Long token,
+
             @RequestParam(value = "fecha", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate fecha) {
 
         try {
 
-            // 1. Validar el token de Ecoembes
+            // 1. Validar el token de Ecoembes.
             authService.validarToken(token);
 
+            // 2. Si no se indica fecha, utilizar la fecha actual.
+            LocalDate fechaConsulta = (fecha != null)
+                    ? fecha
+                    : LocalDate.now();
+
+            // 3. Consultar todos los registros de PlasSB.
             List<CapacidadPlasSBDTO> capacidades =
-                    new ArrayList<>();
+                    plasSBGateway.consultarTodas();
 
-            // 2. Consultar según se haya indicado una fecha o no
-            if (fecha != null) {
-
-                // Si hay fecha, consultar el historial completo
-                capacidades = plasSBGateway.consultarTodas();
-
-                // Filtrar las capacidades por la fecha indicada
-                capacidades.removeIf(capacidad ->
-                        !fecha.equals(capacidad.getFecha()));
-
-            } else {
-
-                // Si no hay fecha, consultar la última capacidad
-                CapacidadPlasSBDTO ultima =
-                        plasSBGateway.consultarUltima();
-
-                if (ultima != null) {
-                    capacidades.add(ultima);
-                }
-            }
-
-            // 3. Convertir las capacidades al DTO de Ecoembes
-            List<CapacidadDTO> resultado = new ArrayList<>();
+            // 4. Guardar el último registro de cada planta.
+            Map<String, CapacidadPlasSBDTO> ultimasCapacidades =
+                    new HashMap<>();
 
             for (CapacidadPlasSBDTO capacidad : capacidades) {
 
-                // Buscar el ID de la planta en Ecoembes
+                // Ignorar registros posteriores a la fecha consultada.
+                if (capacidad.getFecha() == null
+                        || capacidad.getFecha().isAfter(fechaConsulta)) {
+                    continue;
+                }
+
+                String nombrePlanta = capacidad.getNombrePlanta();
+
+                if (nombrePlanta == null) {
+                    continue;
+                }
+
+                CapacidadPlasSBDTO anterior =
+                        ultimasCapacidades.get(nombrePlanta);
+
+                // Guardar el registro si es el más reciente.
+                if (anterior == null
+                        || capacidad.getFecha().isAfter(anterior.getFecha())
+                        || (capacidad.getFecha().equals(anterior.getFecha())
+                            && capacidad.getId() != null
+                            && (anterior.getId() == null
+                                || capacidad.getId() > anterior.getId()))) {
+
+                    ultimasCapacidades.put(nombrePlanta, capacidad);
+                }
+            }
+
+            // 5. Convertir los resultados al DTO de Ecoembes.
+            List<CapacidadDTO> resultado = new ArrayList<>();
+
+            for (CapacidadPlasSBDTO capacidad :
+                    ultimasCapacidades.values()) {
+
+                // Buscar el identificador de la planta en Ecoembes.
                 Long idPlanta = plantaService.buscarIdPorNombre(
                         capacidad.getNombrePlanta());
 
@@ -108,12 +136,15 @@ public class PlasSBController {
 
         } catch (RestClientException e) {
 
-            logger.error("Error al consultar capacidades en PlasSB", e);
+            logger.error(
+                    "Error al consultar capacidades en PlasSB", e);
+
             return ResponseEntity.status(
                     HttpStatus.BAD_GATEWAY).build();
         }
     }
 
+    // Enviar una notificación a PlasSB.
     @PostMapping("/notificaciones")
     public ResponseEntity<?> enviarNotificacion(
             @RequestParam("token") Long token,
@@ -121,14 +152,14 @@ public class PlasSBController {
 
         try {
 
-            // 1. Validar el token de Ecoembes
+            // 1. Validar el token de Ecoembes.
             authService.validarToken(token);
 
-            // 2. Enviar la notificación a PlasSB
+            // 2. Enviar la notificación a PlasSB.
             CapacidadPlasSBDTO capacidadActualizada =
                     plasSBGateway.enviarNotificacion(notificacion);
 
-            // 3. Devolver la respuesta de PlasSB
+            // 3. Devolver la capacidad actualizada.
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(capacidadActualizada);
 
@@ -139,7 +170,6 @@ public class PlasSBController {
 
         } catch (HttpClientErrorException.BadRequest e) {
 
-            // PlasSB ha rechazado los datos de la notificación
             return ResponseEntity.badRequest()
                     .body(e.getResponseBodyAsString());
 
@@ -149,8 +179,9 @@ public class PlasSBController {
 
         } catch (RestClientException e) {
 
-            // No se ha podido establecer correctamente la comunicación
-            logger.error("Error al enviar notificación a PlasSB", e);
+            logger.error(
+                    "Error al enviar notificación a PlasSB", e);
+
             return ResponseEntity.status(
                     HttpStatus.BAD_GATEWAY).build();
         }
