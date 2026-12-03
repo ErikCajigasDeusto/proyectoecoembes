@@ -1,3 +1,4 @@
+
 package es.deusto.sd.ecoembes.gateway;
 
 import org.springframework.web.client.RestClient;
@@ -11,6 +12,7 @@ import es.deusto.sd.ecoembes.entity.PlantaReciclaje;
  * bajo demanda, sin mantener instancias compartidas.
  */
 public enum PlantaGatewayFactory {
+
     INSTANCE;
 
     public IGatewayPlantaReciclaje crearGateway(
@@ -22,27 +24,45 @@ public enum PlantaGatewayFactory {
             String nombreContSocket) {
 
         if (planta == null || planta.getNombre() == null) {
-            throw new IllegalArgumentException("La planta no puede ser nula");
+            throw new IllegalArgumentException(
+                    "La planta no puede ser nula");
         }
 
-        String nombre = planta.getNombre();
+        // Identificamos el tipo de gateway mediante el enum.
+        TipoGateway tipo = TipoGateway.desdeNombre(
+                planta.getNombre(),
+                nombrePlasSB,
+                nombreContSocket);
 
-        if (nombre.equalsIgnoreCase(nombrePlasSB)) {
-            return crearPlasSBGateway(restClientBuilder, plasSBBaseUrl);
+        // Creamos el gateway correspondiente.
+        switch (tipo) {
+
+            case PLASSB:
+                return crearPlasSBGateway(
+                        restClientBuilder,
+                        plasSBBaseUrl);
+
+            case CONTSOCKET:
+                return crearContSocketGateway(ecoembesClient);
+
+            default:
+                throw new IllegalArgumentException(
+                        "Gateway no soportado: " + tipo);
         }
-
-        if (nombre.equalsIgnoreCase(nombreContSocket)) {
-            return new ContSocketGateway(ecoembesClient);
-        }
-
-        throw new IllegalArgumentException(
-                "No existe Gateway para la planta: " + nombre);
     }
 
     public PlasSBGateway crearPlasSBGateway(
             RestClient.Builder restClientBuilder,
             String baseUrl) {
 
-        return new PlasSBGateway(restClientBuilder, baseUrl);
+        return new PlasSBGateway(
+                restClientBuilder,
+                baseUrl);
+    }
+
+    public ContSocketGateway crearContSocketGateway(
+            EcoembesClient ecoembesClient) {
+
+        return new ContSocketGateway(ecoembesClient);
     }
 }

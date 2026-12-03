@@ -9,8 +9,8 @@ import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
 
 import es.deusto.sd.ecoembes.client.EcoembesClient;
 import es.deusto.sd.ecoembes.dao.PlantaReciclajeRepository;
@@ -23,14 +23,17 @@ import es.deusto.sd.ecoembes.gateway.PlantaGatewayFactory;
 public class PlantaService {
 
     private final PlantaReciclajeRepository plantaReciclajeRepository;
+
     private final RestClient.Builder restClientBuilder;
     private final String plasSBBaseUrl;
     private final EcoembesClient ecoembesClient;
+
     private final String nombrePlasSB;
     private final String nombreContSocket;
 
     private final Function<PlantaReciclaje, IGatewayPlantaReciclaje> gatewayCreator;
 
+    // Constructor principal utilizado por Spring
     @Autowired
     public PlantaService(
             PlantaReciclajeRepository plantaReciclajeRepository,
@@ -44,9 +47,11 @@ public class PlantaService {
         this.restClientBuilder = restClientBuilder;
         this.ecoembesClient = ecoembesClient;
         this.plasSBBaseUrl = plasSBBaseUrl;
+
         this.nombrePlasSB = nombrePlasSB;
         this.nombreContSocket = nombreContSocket;
 
+        // Delegamos la creación del gateway en la factoría.
         this.gatewayCreator = planta ->
                 PlantaGatewayFactory.INSTANCE.crearGateway(
                         planta,
@@ -63,11 +68,14 @@ public class PlantaService {
             Function<PlantaReciclaje, IGatewayPlantaReciclaje> gatewayCreator) {
 
         this.plantaReciclajeRepository = repository;
+
         this.restClientBuilder = null;
         this.ecoembesClient = null;
         this.plasSBBaseUrl = null;
+
         this.nombrePlasSB = null;
         this.nombreContSocket = null;
+
         this.gatewayCreator = gatewayCreator;
     }
 
