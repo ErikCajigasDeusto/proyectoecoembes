@@ -3,6 +3,7 @@ package es.deusto.sd.PlastSB.repository;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.time.LocalDate;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -34,4 +35,7 @@ public interface CapacidadRepository
     Optional<Capacidad> findFirstByOrderByFechaDesc();
     
     List<Capacidad> findAllByOrderByFechaAsc();
+    
+    Optional<Capacidad> findFirstByFechaLessThanEqualOrderByFechaDescIdDesc(
+            LocalDate fecha);
 }

@@ -20,7 +20,6 @@ public class CapacidadService {
         this.repository = repository;
     }
 
-    // Consultar capacidad de una fecha
     public Capacidad consultarCapacidad(LocalDate fecha) {
 
         if (fecha == null) {
@@ -28,10 +27,11 @@ public class CapacidadService {
                     "La fecha es obligatoria");
         }
 
-        return repository.findByFecha(fecha)
+        return repository
+                .findFirstByFechaLessThanEqualOrderByFechaDescIdDesc(fecha)
                 .orElseThrow(() ->
                         new NoSuchElementException(
-                                "No existe capacidad para la fecha: "
+                                "No existen capacidades hasta la fecha: "
                                         + fecha));
     }
 

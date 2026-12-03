@@ -1,15 +1,11 @@
-
 package es.deusto.sd.ecoembes.gateway;
 
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Optional;
 
-import org.springframework.stereotype.Component;
-
 import es.deusto.sd.ecoembes.client.EcoembesClient;
 
-@Component
 public class ContSocketGateway implements IGatewayPlantaReciclaje {
 
     private final EcoembesClient ecoembesClient;

@@ -1,3 +1,4 @@
+
 package es.deusto.sd.PlastSB;
 
 import java.time.LocalDate;
@@ -19,22 +20,35 @@ public class DataInitializer {
     @Bean
     CommandLineRunner initData(CapacidadRepository repository) {
         return args -> {
-            if (repository.count() > 0) {
-                return;
-            }
-            
-            
-            logger.info("No se encontraron registros de capacidad en la base de datos. Inicializando datos de prueba...");
+
             LocalDate hoy = LocalDate.now();
-            for (int i = 0; i <= 10; i++) {
+
+            String nombrePlanta = "Planta de Reciclaje de Bilbao";
+
+            // Comprobar si ya existe una capacidad para la fecha de hoy
+            boolean existeCapacidadHoy = repository.findAll().stream()
+                    .anyMatch(capacidad ->
+                            capacidad.getNombrePlanta().equals(nombrePlanta)
+                            && capacidad.getFecha().equals(hoy));
+
+            if (!existeCapacidadHoy) {
+
+                logger.info("No existe una capacidad registrada para hoy. Creando nuevo registro...");
+
                 repository.save(new Capacidad(
-                        "Planta de Reciclaje de Bilbao",
+                        nombrePlanta,
                         hoy,
                         200.0,
-                        200.0));
-            }
+                        200.0
+                ));
 
-            logger.info("Capacidades iniciales de PlastSB cargadas desde {} hasta {}.", hoy, hoy.plusDays(10));
+                logger.info("Capacidad de PlastSB creada correctamente para la fecha {}.", hoy);
+
+            } else {
+
+                logger.info("Ya existe una capacidad de PlastSB para la fecha {}. No se crea otro registro.", hoy);
+
+            }
         };
     }
 }

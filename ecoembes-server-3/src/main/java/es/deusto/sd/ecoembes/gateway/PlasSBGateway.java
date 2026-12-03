@@ -1,4 +1,3 @@
-
 package es.deusto.sd.ecoembes.gateway;
 
 import java.time.LocalDate;
@@ -7,13 +6,11 @@ import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import es.deusto.sd.ecoembes.dto.CapacidadPlasSBDTO;
 import es.deusto.sd.ecoembes.dto.NotificacionPlasSBDTO;
 
-@Component
 public class PlasSBGateway implements IGatewayPlantaReciclaje {
 
     private final RestClient restClient;

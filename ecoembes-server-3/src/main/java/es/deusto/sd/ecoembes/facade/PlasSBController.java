@@ -1,4 +1,3 @@
-
 package es.deusto.sd.ecoembes.facade;
 
 import java.time.LocalDate;
@@ -13,6 +12,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.HttpClientErrorException;
 
@@ -20,6 +21,7 @@ import es.deusto.sd.ecoembes.dto.CapacidadDTO;
 import es.deusto.sd.ecoembes.dto.CapacidadPlasSBDTO;
 import es.deusto.sd.ecoembes.dto.NotificacionPlasSBDTO;
 import es.deusto.sd.ecoembes.gateway.PlasSBGateway;
+import es.deusto.sd.ecoembes.gateway.PlantaGatewayFactory;
 import es.deusto.sd.ecoembes.service.AuthService;
 import es.deusto.sd.ecoembes.service.PlantaService;
 
@@ -35,11 +37,14 @@ public class PlasSBController {
     private final AuthService authService;
 
     public PlasSBController(
-            PlasSBGateway plasSBGateway,
+            RestClient.Builder restClientBuilder,
+            @Value("${plassb.base-url}") String plasSBBaseUrl,
             PlantaService plantaService,
             AuthService authService) {
 
-        this.plasSBGateway = plasSBGateway;
+        this.plasSBGateway = PlantaGatewayFactory.INSTANCE
+                .crearPlasSBGateway(restClientBuilder, plasSBBaseUrl);
+
         this.plantaService = plantaService;
         this.authService = authService;
     }
